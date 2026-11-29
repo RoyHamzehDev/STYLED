@@ -19,4 +19,8 @@ export const env = {
   // Optional: the deployed frontend's URL (e.g. https://styled.vercel.app). Unset = allow any origin (local dev).
   // A trailing slash is removed because the browser's Origin header never has one.
   CLIENT_URL: process.env.CLIENT_URL?.replace(/\/+$/, "") || undefined,
+  // Render (and most hosts) set NODE_ENV=production; locally it is usually unset
+  IS_PRODUCTION: process.env.NODE_ENV === "production",
+  // Optional: "true" turns on the Apollo Sandbox and introspection in production (always on in development)
+  GRAPHQL_PLAYGROUND: process.env.GRAPHQL_PLAYGROUND === "true",
 };

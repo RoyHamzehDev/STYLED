@@ -24,10 +24,16 @@ const CHECK_VIOLATION = "23514";
  * `meta.driverAdapterError.cause`, which holds the SQLSTATE (`originalCode`) and the message.
  *
  * @param exception - anything thrown while handling a request
- * @returns the friendly message for a trigger or CHECK error, or `null` for any other error
+ * @returns the friendly message for a trigger, CHECK or duplicate-wear error, or `null` for any other error
  */
 export function getDatabaseRuleMessage(exception: unknown): string | null {
   if (!(exception instanceof Prisma.PrismaClientKnownRequestError)) return null;
+
+  // Unique violation (Prisma P2002). OutfitWear's only unique constraint besides its id
+  // is (outfitId, wornOn): the same outfit logged twice on one day.
+  if (exception.code === "P2002" && exception.meta?.modelName === "OutfitWear") {
+    return "This outfit is already logged for that day";
+  }
 
   const cause = (exception.meta?.driverAdapterError as { cause?: { originalCode?: unknown; originalMessage?: unknown } } | undefined)?.cause;
   const code = typeof cause?.originalCode === "string" ? cause.originalCode : undefined;

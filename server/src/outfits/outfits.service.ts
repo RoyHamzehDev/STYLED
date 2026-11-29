@@ -50,6 +50,21 @@ export class OutfitsService {
   }
 
   /**
+   * The user's outfits WITHOUT their items (used by GraphQL, where `items` is a field resolver
+   * that is only loaded, through a DataLoader, when the query asks for it).
+   *
+   * @param userId - the logged-in user
+   * @param favoritesOnly - true = only outfits marked as favorite
+   * @returns the outfits, newest first
+   */
+  list(userId: number, favoritesOnly?: boolean | null) {
+    return this.prisma.outfit.findMany({
+      where: { userId, ...(favoritesOnly ? { isFavorite: true } : {}) },
+      orderBy: { createdAt: "desc" },
+    });
+  }
+
+  /**
    * Random unsaved outfit suggestion. The picking happens in the database: the stored function
    * surprise_outfit() returns the chosen ids in display order [outerwear?, top, bottom, footwear?],
    * or an empty array when the user has no top or no bottom (for that season).
@@ -127,8 +142,16 @@ export class OutfitsService {
     await this.prisma.outfit.delete({ where: { id } });
   }
 
-  // Another user's outfit gets the same 404 as a missing one
-  private async findOwned(userId: number, id: number) {
+  /**
+   * Ownership check shared by REST, GraphQL and WearsService:
+   * another user's outfit gets the same 404 as a missing one.
+   *
+   * @param userId - the logged-in user
+   * @param id - the outfit id
+   * @returns the outfit row (without items)
+   * @throws NotFoundException "Outfit not found"
+   */
+  async findOwned(userId: number, id: number) {
     const outfit = await this.prisma.outfit.findFirst({ where: { id, userId } });
     if (!outfit) {
       throw new NotFoundException("Outfit not found");

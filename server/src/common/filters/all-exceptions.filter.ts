@@ -1,12 +1,20 @@
 import { Catch, HttpException, type ArgumentsHost, type ExceptionFilter } from "@nestjs/common";
+import type { GqlContextType } from "@nestjs/graphql";
 import type { Request, Response } from "express";
+import { toGraphQLError } from "../../graphql/graphql-errors.js";
 import { getDatabaseRuleMessage } from "./database-errors.js";
 
-// Global exception filter: every error thrown anywhere (controllers, services, guards, pipes)
-// ends up here, and we turn it into the same JSON bodies the Express version sent.
+// Global exception filter: every error thrown anywhere (controllers, resolvers, services, guards, pipes)
+// ends up here. REST gets the same JSON bodies the Express version sent; GraphQL gets a GraphQLError.
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost) {
+    // GraphQL: there is no response to write to (Apollo builds it). Returning a GraphQLError
+    // puts it in the response's `errors` array with a standard extensions.code.
+    if (host.getType<GqlContextType>() === "graphql") {
+      return toGraphQLError(exception);
+    }
+
     const http = host.switchToHttp();
     const req = http.getRequest<Request>();
     const res = http.getResponse<Response>();

@@ -1,0 +1,153 @@
+# ------------------------------------------------------
+# THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
+# ------------------------------------------------------
+
+"""Kind of clothing item"""
+enum Category {
+  ACCESSORIES
+  BOTTOM
+  DRESS
+  FOOTWEAR
+  OTHER
+  OUTERWEAR
+  TOP
+}
+
+"""A piece of clothing in the user's wardrobe"""
+type ClothingItem {
+  category: Category!
+  colors: [Color!]!
+  createdAt: DateTime!
+  id: Int!
+  imageUrl: String!
+
+  """Last day worn, null if never"""
+  lastWornAt: DateTime
+  name: String!
+  seasons: [Season!]!
+  styles: [Style!]!
+  updatedAt: DateTime!
+
+  """Days worn (kept up to date by a database trigger)"""
+  wearCount: Int!
+}
+
+enum Color {
+  BLACK
+  BLUE
+  BROWN
+  GRAY
+  GREEN
+  MULTICOLOR
+  NUDE
+  ORANGE
+  PINK
+  PURPLE
+  RED
+  WHITE
+  YELLOW
+}
+
+"""
+A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
+"""
+scalar DateTime
+
+type Mutation {
+  """Log that an outfit was worn (default: today)"""
+  logWear(
+    note: String
+    outfitId: Int!
+
+    """Day worn, YYYY-MM-DD (default: today)"""
+    wornOn: String
+  ): OutfitWear!
+
+  """Delete a logged wear"""
+  removeWear(id: Int!): OutfitWear!
+
+  """Mark or unmark an outfit as favorite"""
+  setFavorite(isFavorite: Boolean!, outfitId: Int!): Outfit!
+}
+
+"""A saved combination of clothing items"""
+type Outfit {
+  createdAt: DateTime!
+  id: Int!
+  isFavorite: Boolean!
+  items: [ClothingItem!]!
+  name: String!
+  occasion: String
+  updatedAt: DateTime!
+  wears: [OutfitWear!]!
+}
+
+"""A record that an outfit was worn on a given day"""
+type OutfitWear {
+  createdAt: DateTime!
+  id: Int!
+  note: String
+  outfit: Outfit!
+  outfitId: Int!
+
+  """Day worn, YYYY-MM-DD"""
+  wornOn: String!
+}
+
+type Query {
+  """One of the logged-in user's outfits"""
+  outfit(id: Int!): Outfit!
+
+  """The logged-in user's outfits, newest first"""
+  outfits(
+    """Only outfits marked as favorite"""
+    favoritesOnly: Boolean
+  ): [Outfit!]!
+
+  """Items the logged-in user has never worn"""
+  unwornItems: [ClothingItem!]!
+
+  """Wardrobe numbers for the logged-in user"""
+  wardrobeStats: WardrobeStats!
+
+  """The logged-in user's most recent wears"""
+  wearHistory(
+    """1 to 100"""
+    limit: Int = 20
+  ): [OutfitWear!]!
+}
+
+enum Season {
+  FALL
+  SPRING
+  SUMMER
+  WINTER
+}
+
+enum Style {
+  BOHEMIAN
+  CASUAL
+  CHIC
+  ECLECTIC
+  FORMAL
+  MINIMALIST
+  PREPPY
+  SPORTY
+  STREETWEAR
+  VINTAGE
+}
+
+"""Wardrobe numbers for the logged-in user (from the WardrobeStats view)"""
+type WardrobeStats {
+  accessories: Int!
+  bottoms: Int!
+  dresses: Int!
+  favoriteOutfits: Int!
+  footwear: Int!
+  other: Int!
+  outerwear: Int!
+  tops: Int!
+  totalItems: Int!
+  totalOutfits: Int!
+  totalWears: Int!
+}
