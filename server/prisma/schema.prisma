@@ -68,21 +68,36 @@ model User {
   clothingItems ClothingItem[]
   outfits       Outfit[] // CHANGED: "Outfits" -> "outfits" (camelCase)
   feedbacks     Feedback[]
+  outfitWears   OutfitWear[]
 }
 
 model ClothingItem {
   id        Int      @id @default(autoincrement())
   name      String
   category  Category
-  styles    Style[] // a clothing item can have multiple styles
-  colors    Color[] // a clothing item can have multiple colors
-  seasons   Season[] // a clothing item can fit multiple seasons
+  styles    Style[]
+  colors    Color[] 
+  seasons   Season[] 
   imageUrl  String
   createdAt DateTime @default(now())
+
+  // Wear tracking: maintained by a database trigger on OutfitWear, never written by the API
+  wearCount  Int       @default(0)
+  lastWornAt DateTime?
+  // @default(now()) fills existing rows and inserts from the old Express client;
+  // a BEFORE UPDATE trigger sets it on every update (even raw SQL)
+  updatedAt  DateTime  @default(now()) @updatedAt
 
   userId  Int
   user    User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   outfits OutfitClothingItem[] // CHANGED: was OutfitItem[], which didn't exist
+
+  @@index([userId])
+  @@index([userId, category]) // "my tops", "my bottoms" (filters, Surprise Me)
+  // GIN indexes make "array contains" filters (styles has X, seasons has Y) fast
+  @@index([styles], type: Gin)
+  @@index([colors], type: Gin)
+  @@index([seasons], type: Gin)
 }
 
 // Explicit many-to-many: an outfit has many items, an item can be in many outfits.
@@ -94,12 +109,33 @@ model Outfit {
   isFavorite Boolean  @default(false)
   shareToken String?  @unique
   createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt // same approach as ClothingItem.updatedAt
 
   userId        Int
   user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   clothingItems OutfitClothingItem[] // CHANGED: was ClothingItem[] (implicit style)
   // CHANGED: removed "clothingItemsId Int" (it would link an outfit to only ONE item)
   feedbacks     Feedback[]
+  wears         OutfitWear[]
+
+  @@index([userId])
+}
+
+// One row = "this outfit was worn on this day". Inserting or deleting a row makes a trigger
+// recalculate wearCount and lastWornAt on the outfit's clothing items.
+model OutfitWear {
+  id        Int      @id @default(autoincrement())
+  wornOn    DateTime @default(dbgenerated("CURRENT_DATE")) @db.Date // date only, defaults to today
+  note      String?
+  createdAt DateTime @default(now())
+
+  outfitId Int
+  userId   Int
+  outfit   Outfit @relation(fields: [outfitId], references: [id], onDelete: Cascade)
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([outfitId, wornOn]) // an outfit can be logged at most once per day
+  @@index([userId])
 }
 
 // Join table: each row means "this clothing item is part of this outfit"

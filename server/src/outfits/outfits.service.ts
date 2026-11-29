@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import type { Category, CreateOutfitDto, SurpriseQueryDto, UpdateOutfitDto } from "@styled/shared";
+import type { CreateOutfitDto, SurpriseQueryDto, UpdateOutfitDto } from "@styled/shared";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 
@@ -49,30 +49,30 @@ export class OutfitsService {
     return outfits.map(toOutfitResponse);
   }
 
-  // Random unsaved suggestion: [outerwear?, top, bottom, footwear?]
+  /**
+   * Random unsaved outfit suggestion. The picking happens in the database: the stored function
+   * surprise_outfit() returns the chosen ids in display order [outerwear?, top, bottom, footwear?],
+   * or an empty array when the user has no top or no bottom (for that season).
+   *
+   * @param userId - the logged-in user
+   * @param query - optional `season` filter (already validated by SurpriseQuerySchema)
+   * @returns the suggested clothing items, in display order
+   * @throws BadRequestException when the user lacks a top or a bottom
+   */
   async surprise(userId: number, { season }: SurpriseQueryDto) {
-    const where: Prisma.ClothingItemWhereInput = { userId };
-    if (season) where.seasons = { has: season };
+    // Tagged template: userId and season are sent as query parameters, never pasted into the SQL
+    const [row] = await this.prisma.$queryRaw<{ ids: number[] }[]>`
+      SELECT surprise_outfit(${userId}::integer, ${season ?? null}::text) AS ids
+    `;
+    const ids = row?.ids ?? [];
 
-    const items = await this.prisma.clothingItem.findMany({ where });
-
-    // Category type: a typo like "TOPS" is a compile-time error
-    function pickRandom(category: Category) {
-      const options = items.filter((item) => item.category === category);
-      if (options.length === 0) return null;
-      return options[Math.floor(Math.random() * options.length)] ?? null;
-    }
-
-    const top = pickRandom("TOP");
-    const bottom = pickRandom("BOTTOM");
-
-    if (!top || !bottom) {
+    if (ids.length === 0) {
       throw new BadRequestException("Add at least one top and one bottom to use Surprise Me");
     }
 
-    return [pickRandom("OUTERWEAR"), top, bottom, pickRandom("FOOTWEAR")].filter(
-      (item) => item !== null
-    );
+    // findMany does not keep the order of `in`, so put the items back in the function's order
+    const items = await this.prisma.clothingItem.findMany({ where: { id: { in: ids }, userId } });
+    return ids.flatMap((id) => items.find((item) => item.id === id) ?? []);
   }
 
   async findOne(userId: number, id: number) {

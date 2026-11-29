@@ -1,5 +1,6 @@
 import { Catch, HttpException, type ArgumentsHost, type ExceptionFilter } from "@nestjs/common";
 import type { Request, Response } from "express";
+import { getDatabaseRuleMessage } from "./database-errors.js";
 
 // Global exception filter: every error thrown anywhere (controllers, services, guards, pipes)
 // ends up here, and we turn it into the same JSON bodies the Express version sent.
@@ -28,6 +29,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
       }
 
       res.status(status).json({ message: exception.message });
+      return;
+    }
+
+    // A business rule enforced by the database (trigger or CHECK constraint) was broken:
+    // that is the client's fault, so 400 with a friendly message instead of a 500
+    const ruleMessage = getDatabaseRuleMessage(exception);
+    if (ruleMessage) {
+      res.status(400).json({ message: ruleMessage });
       return;
     }
 

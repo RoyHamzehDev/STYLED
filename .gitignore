@@ -2,3 +2,8 @@ node_modules
 .env
 dist
 generated
+# Claude code and design tooling (kept locally only)
+.claude/
+CLAUDE.md
+design-system/
+.mcp.json
