@@ -1,5 +1,5 @@
 import { registerEnumType } from "@nestjs/graphql";
-import { Category, Color, Season, Style } from "../../generated/prisma/enums.js";
+import { Category, Color, PostVisibility, Season, Style } from "../../generated/prisma/enums.js";
 
 // Code-first: TypeScript enums/objects become GraphQL enums only after they are registered.
 // We register Prisma's generated enums, so the GraphQL enum values always match the database
@@ -8,5 +8,6 @@ registerEnumType(Category, { name: "Category", description: "Kind of clothing it
 registerEnumType(Style, { name: "Style" });
 registerEnumType(Color, { name: "Color" });
 registerEnumType(Season, { name: "Season" });
+registerEnumType(PostVisibility, { name: "PostVisibility", description: "Who can see a Daily Look" });
 
-export { Category, Color, Season, Style };
+export { Category, Color, PostVisibility, Season, Style };

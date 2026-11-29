@@ -48,12 +48,44 @@ enum Color {
   YELLOW
 }
 
+"""An outfit-of-the-day selfie (private for now)"""
+type DailyLook {
+  caption: String
+  createdAt: DateTime!
+  id: Int!
+
+  """Signed link to the photo, expires after 15 minutes"""
+  imageUrl: String!
+  items: [DailyLookItem!]!
+  outfit: Outfit!
+  outfitId: Int!
+
+  """Day of the look, YYYY-MM-DD"""
+  postedOn: String!
+  updatedAt: DateTime!
+
+  """Always PRIVATE until social features exist"""
+  visibility: PostVisibility!
+  wear: OutfitWear!
+  wearId: Int!
+}
+
+"""A wardrobe item that appears in a Daily Look"""
+type DailyLookItem {
+  """How sure the AI was, 0 to 1 (1 = added by the user)"""
+  confidence: Float!
+  item: ClothingItem!
+}
+
 """
 A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
 """
 scalar DateTime
 
 type Mutation {
+  """Delete a Daily Look, its photo and the wear it logged"""
+  deleteDailyLook(id: Int!): Boolean!
+
   """Log that an outfit was worn (default: today)"""
   logWear(
     note: String
@@ -68,6 +100,13 @@ type Mutation {
 
   """Mark or unmark an outfit as favorite"""
   setFavorite(isFavorite: Boolean!, outfitId: Int!): Outfit!
+
+  """Change or clear a Daily Look's caption"""
+  updateDailyLook(
+    """At most 300 characters; null or empty clears it"""
+    caption: String
+    id: Int!
+  ): DailyLook!
 }
 
 """A saved combination of clothing items"""
@@ -94,7 +133,23 @@ type OutfitWear {
   wornOn: String!
 }
 
+"""Who can see a Daily Look"""
+enum PostVisibility {
+  FOLLOWERS
+  PRIVATE
+  PUBLIC
+}
+
 type Query {
+  """One of the logged-in user's Daily Looks"""
+  dailyLook(id: Int!): DailyLook!
+
+  """The logged-in user's Daily Looks, most recent first"""
+  myDailyLooks(
+    """1 to 100"""
+    limit: Int = 20
+  ): [DailyLook!]!
+
   """One of the logged-in user's outfits"""
   outfit(id: Int!): Outfit!
 

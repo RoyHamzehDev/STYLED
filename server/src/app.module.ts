@@ -8,6 +8,8 @@ import { UploadsModule } from "./uploads/uploads.module.js";
 import { OutfitsModule } from "./outfits/outfits.module.js";
 import { WearsModule } from "./wears/wears.module.js";
 import { InsightsModule } from "./insights/insights.module.js";
+import { AiModule } from "./ai/ai.module.js";
+import { DailyLooksModule } from "./daily-looks/daily-looks.module.js";
 
 // The root module: Nest starts here and follows `imports` to build the whole app.
 // GraphqlModule mounts /graphql and builds the schema from the resolvers found in the feature modules.
@@ -22,6 +24,8 @@ import { InsightsModule } from "./insights/insights.module.js";
     OutfitsModule,
     WearsModule,
     InsightsModule,
+    AiModule,
+    DailyLooksModule,
   ],
 })
 export class AppModule {}

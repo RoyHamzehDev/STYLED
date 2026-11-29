@@ -6,7 +6,7 @@ import { z } from "zod";
 const Id = z.number().int().positive("Must be a positive id");
 
 // "2026-11-29": the right shape AND a real calendar day (rejects 2026-02-30)
-const IsoDate = z
+export const IsoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Use the format YYYY-MM-DD")
   .refine((value) => {

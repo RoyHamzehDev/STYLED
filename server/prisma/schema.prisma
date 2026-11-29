@@ -69,6 +69,7 @@ model User {
   outfits       Outfit[] // CHANGED: "Outfits" -> "outfits" (camelCase)
   feedbacks     Feedback[]
   outfitWears   OutfitWear[]
+  outfitPosts   OutfitPost[]
 }
 
 model ClothingItem {
@@ -90,7 +91,8 @@ model ClothingItem {
 
   userId  Int
   user    User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  outfits OutfitClothingItem[] // CHANGED: was OutfitItem[], which didn't exist
+  outfits   OutfitClothingItem[] // CHANGED: was OutfitItem[], which didn't exist
+  postItems PostItem[]
 
   @@index([userId])
   @@index([userId, category]) // "my tops", "my bottoms" (filters, Surprise Me)
@@ -117,6 +119,7 @@ model Outfit {
   // CHANGED: removed "clothingItemsId Int" (it would link an outfit to only ONE item)
   feedbacks     Feedback[]
   wears         OutfitWear[]
+  posts         OutfitPost[]
 
   @@index([userId])
 }
@@ -131,8 +134,9 @@ model OutfitWear {
 
   outfitId Int
   userId   Int
-  outfit   Outfit @relation(fields: [outfitId], references: [id], onDelete: Cascade)
-  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  outfit   Outfit      @relation(fields: [outfitId], references: [id], onDelete: Cascade)
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post     OutfitPost? // the Daily Look that logged this wear, if any
 
   @@unique([outfitId, wornOn]) // an outfit can be logged at most once per day
   @@index([userId])
@@ -166,4 +170,52 @@ model Feedback {
   outfit Outfit @relation(fields: [outfitId], references: [id], onDelete: Cascade)
 
   @@unique([userId, outfitId])
+}
+
+// Who can see a post. Only PRIVATE is allowed for now (database CHECK): FOLLOWERS and PUBLIC
+// exist so the future social feed needs no enum migration, only dropping that CHECK.
+enum PostVisibility {
+  PRIVATE
+  FOLLOWERS
+  PUBLIC
+}
+
+// A "Daily Look": the user's outfit-of-the-day selfie. Posting one also logs a wear, so the
+// step 1 triggers keep wearCount / lastWornAt right; deleting it deletes that wear (trigger).
+model OutfitPost {
+  id            Int            @id @default(autoincrement())
+  // Cloudinary public id of the selfie. The image is uploaded with AUTHENTICATED delivery, so a
+  // plain URL does not work: the API generates a signed, expiring URL for the owner on demand.
+  imagePublicId String
+  caption       String? // at most 300 characters (CHECK constraint)
+  postedOn      DateTime       @default(dbgenerated("CURRENT_DATE")) @db.Date // set to the wear's day by a trigger
+  visibility    PostVisibility @default(PRIVATE)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @default(now()) @updatedAt
+
+  userId   Int
+  outfitId Int
+  wearId   Int  @unique // one post per wear
+  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  outfit   Outfit     @relation(fields: [outfitId], references: [id], onDelete: Cascade)
+  wear     OutfitWear @relation(fields: [wearId], references: [id], onDelete: Cascade)
+  items    PostItem[]
+
+  // One Daily Look per user per day. This unique index also serves "my posts, newest first"
+  // (WHERE userId = ? ORDER BY postedOn DESC), so no separate index is needed for it.
+  @@unique([userId, postedOn])
+  @@index([outfitId]) // foreign key used by the cascade when an outfit is deleted
+}
+
+// Which wardrobe items appear in a Daily Look, with how sure the AI was (1 = added by the user)
+model PostItem {
+  postId         Int
+  clothingItemId Int
+  confidence     Float // 0 to 1 (CHECK constraint)
+
+  post         OutfitPost   @relation(fields: [postId], references: [id], onDelete: Cascade)
+  clothingItem ClothingItem @relation(fields: [clothingItemId], references: [id], onDelete: Cascade)
+
+  @@id([postId, clothingItemId])
+  @@index([clothingItemId])
 }

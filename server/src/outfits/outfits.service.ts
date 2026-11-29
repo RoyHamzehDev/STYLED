@@ -2,6 +2,10 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import type { CreateOutfitDto, SurpriseQueryDto, UpdateOutfitDto } from "@styled/shared";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { UploadsService } from "../uploads/uploads.service.js";
+
+// The normal client or the one of an open $transaction, so a method can run inside a transaction
+export type Db = PrismaService | Prisma.TransactionClient;
 
 // Fetch the outfit's items through the join table
 const outfitInclude = {
@@ -18,7 +22,10 @@ function toOutfitResponse(outfit: OutfitWithItems) {
 
 @Injectable()
 export class OutfitsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly uploads: UploadsService
+  ) {}
 
   async create(userId: number, { name, occasion, itemIds }: CreateOutfitDto) {
     await this.assertOwnsItems(userId, itemIds);
@@ -139,7 +146,11 @@ export class OutfitsService {
 
   async remove(userId: number, id: number) {
     await this.findOwned(userId, id);
+    // The database cascade also deletes the outfit's Daily Looks; their private selfies live in
+    // Cloudinary, so remember them and delete them once the database delete succeeded
+    const posts = await this.prisma.outfitPost.findMany({ where: { outfitId: id }, select: { imagePublicId: true } });
     await this.prisma.outfit.delete({ where: { id } });
+    await this.uploads.deleteLooks(posts.map((post) => post.imagePublicId));
   }
 
   /**
@@ -148,11 +159,12 @@ export class OutfitsService {
    *
    * @param userId - the logged-in user
    * @param id - the outfit id
+   * @param db - pass a transaction client to run the check inside that transaction
    * @returns the outfit row (without items)
    * @throws NotFoundException "Outfit not found"
    */
-  async findOwned(userId: number, id: number) {
-    const outfit = await this.prisma.outfit.findFirst({ where: { id, userId } });
+  async findOwned(userId: number, id: number, db: Db = this.prisma) {
+    const outfit = await db.outfit.findFirst({ where: { id, userId } });
     if (!outfit) {
       throw new NotFoundException("Outfit not found");
     }

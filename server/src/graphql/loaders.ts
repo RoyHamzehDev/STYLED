@@ -53,10 +53,28 @@ export function createLoaders(prisma: PrismaService) {
       return groupBy(outfitIds, wears.map(toOutfitWear), (wear) => wear.outfitId);
     }),
 
-    // outfitId → the outfit (for OutfitWear.outfit)
+    // outfitId → the outfit (for OutfitWear.outfit and DailyLook.outfit)
     outfitById: new DataLoader<number, Outfit | null>(async (outfitIds) => {
       const outfits = await prisma.outfit.findMany({ where: { id: { in: [...outfitIds] } } });
       return groupBy(outfitIds, outfits, (outfit) => outfit.id).map((group) => group[0] ?? null);
+    }),
+
+    // wearId → the wear (for DailyLook.wear)
+    wearById: new DataLoader<number, ReturnType<typeof toOutfitWear> | null>(async (wearIds) => {
+      const wears = await prisma.outfitWear.findMany({ where: { id: { in: [...wearIds] } } });
+      return groupBy(wearIds, wears.map(toOutfitWear), (wear) => wear.id).map((group) => group[0] ?? null);
+    }),
+
+    // postId → the post's items with their confidence, most confident first (for DailyLook.items)
+    postItemsByPostId: new DataLoader<number, { confidence: number; item: ClothingItem }[]>(async (postIds) => {
+      const links = await prisma.postItem.findMany({
+        where: { postId: { in: [...postIds] } },
+        include: { clothingItem: true },
+        orderBy: [{ confidence: "desc" }, { clothingItemId: "asc" }],
+      });
+      return groupBy(postIds, links, (link) => link.postId).map((group) =>
+        group.map((link) => ({ confidence: link.confidence, item: link.clothingItem }))
+      );
     }),
   };
 }

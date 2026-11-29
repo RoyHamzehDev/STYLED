@@ -23,4 +23,9 @@ export const env = {
   IS_PRODUCTION: process.env.NODE_ENV === "production",
   // Optional: "true" turns on the Apollo Sandbox and introspection in production (always on in development)
   GRAPHQL_PLAYGROUND: process.env.GRAPHQL_PLAYGROUND === "true",
+  // Optional: without a key the server still starts and the AI endpoints answer 503
+  ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || undefined,
+  AI_MODEL: process.env.AI_MODEL || "claude-sonnet-5-5",
+  // Optional: AI requests allowed per user per hour (in-memory limiter, see AiRateLimiter)
+  AI_RATE_LIMIT_PER_HOUR: Number(process.env.AI_RATE_LIMIT_PER_HOUR) || 20,
 };

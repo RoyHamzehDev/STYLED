@@ -1,7 +1,8 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import type { LogWearDto } from "@styled/shared";
-import { OutfitsService } from "../outfits/outfits.service.js";
+import { OutfitsService, type Db } from "../outfits/outfits.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { UploadsService } from "../uploads/uploads.service.js";
 import { toOutfitWear } from "./wear.mapper.js";
 
 // Wear tracking. This service only inserts/deletes OutfitWear rows: the database triggers
@@ -10,7 +11,8 @@ import { toOutfitWear } from "./wear.mapper.js";
 export class WearsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly outfits: OutfitsService
+    private readonly outfits: OutfitsService,
+    private readonly uploads: UploadsService
   ) {}
 
   /**
@@ -20,13 +22,14 @@ export class WearsService {
    *
    * @param userId - the logged-in user
    * @param dto - outfit id, optional day (YYYY-MM-DD, default today) and optional note
+   * @param db - pass a transaction client to log the wear inside that transaction (Daily Looks)
    * @returns the new wear
    * @throws NotFoundException when the outfit is missing or another user's
    */
-  async log(userId: number, { outfitId, wornOn, note }: LogWearDto) {
-    await this.outfits.findOwned(userId, outfitId);
+  async log(userId: number, { outfitId, wornOn, note }: LogWearDto, db: Db = this.prisma) {
+    await this.outfits.findOwned(userId, outfitId, db);
 
-    const wear = await this.prisma.outfitWear.create({
+    const wear = await db.outfitWear.create({
       data: {
         outfitId,
         userId,
@@ -47,13 +50,17 @@ export class WearsService {
    * @throws NotFoundException when the wear is missing or another user's
    */
   async remove(userId: number, id: number) {
-    const wear = await this.prisma.outfitWear.findFirst({ where: { id, userId } });
+    const wear = await this.prisma.outfitWear.findFirst({ where: { id, userId }, include: { post: true } });
     if (!wear) {
       throw new NotFoundException("Wear not found");
     }
 
+    // A wear logged by a Daily Look takes the look with it (database cascade): delete its selfie too
     await this.prisma.outfitWear.delete({ where: { id } });
-    return toOutfitWear(wear);
+    if (wear.post) await this.uploads.deleteLooks([wear.post.imagePublicId]);
+
+    const { post: _post, ...row } = wear;
+    return toOutfitWear(row);
   }
 
   /**

@@ -2,6 +2,9 @@ import { Injectable } from "@nestjs/common";
 import { v2 as cloudinary } from "cloudinary";
 import { env } from "../config/env.js";
 
+// How long a signed Daily Look URL works (the client asks for a fresh one when it reloads)
+export const LOOK_URL_TTL_SECONDS = 15 * 60;
+
 @Injectable()
 export class UploadsService {
   // Runs once: Nest creates a single UploadsService for the whole app
@@ -28,5 +31,108 @@ export class UploadsService {
       );
       stream.end(buffer);
     });
+  }
+
+  /**
+   * Uploads a Daily Look selfie with AUTHENTICATED delivery: unlike clothing photos it has no
+   * public URL, so only links signed by this server (lookUrl) can show it.
+   *
+   * @param buffer - the prepared JPEG (resized, metadata stripped)
+   * @param userId - the owner, used for the folder styled/users/<id>/looks
+   * @returns the Cloudinary public id (stored in OutfitPost.imagePublicId)
+   */
+  uploadLook(buffer: Buffer, userId: number): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        { folder: `styled/users/${userId}/looks`, resource_type: "image", type: "authenticated", format: "jpg" },
+        (error, result) => {
+          if (error || !result) {
+            reject(error ?? new Error("Upload failed"));
+            return;
+          }
+          resolve(result.public_id);
+        }
+      );
+      stream.end(buffer);
+    });
+  }
+
+  /**
+   * A temporary link to a Daily Look selfie. Cloudinary's download API checks the signature AND
+   * the expiry time, so the link stops working after `ttlSeconds` (a plain signed delivery URL
+   * would work forever once shared).
+   *
+   * @param publicId - OutfitPost.imagePublicId
+   * @param ttlSeconds - lifetime of the link
+   * @returns an HTTPS URL that serves the image until it expires
+   */
+  lookUrl(publicId: string, ttlSeconds = LOOK_URL_TTL_SECONDS): string {
+    return cloudinary.utils.private_download_url(publicId, "jpg", {
+      type: "authenticated",
+      resource_type: "image",
+      expires_at: Math.floor(Date.now() / 1000) + ttlSeconds,
+    });
+  }
+
+  /**
+   * Deletes Daily Look selfies. Never throws: a failed delete is logged (the photo is then an
+   * orphan in Cloudinary) but must not undo a database change that already succeeded.
+   *
+   * @param publicIds - OutfitPost.imagePublicId values
+   */
+  async deleteLooks(publicIds: string[]): Promise<void> {
+    for (const publicId of publicIds) {
+      try {
+        await cloudinary.uploader.destroy(publicId, { type: "authenticated", resource_type: "image", invalidate: true });
+      } catch (error) {
+        console.error(`Could not delete Daily Look image ${publicId}`, error);
+      }
+    }
+  }
+
+  /**
+   * Is this a clothing photo uploaded through our API by this user?
+   * (https://res.cloudinary.com/<our cloud>/image/upload/.../styled/users/<userId>/...)
+   *
+   * @param url - the URL sent by the client
+   * @param userId - the logged-in user
+   * @returns true only for our own Cloudinary account, public images, in the user's folder
+   */
+  isOwnImageUrl(url: string, userId: number): boolean {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return false;
+    }
+    return (
+      parsed.protocol === "https:" &&
+      parsed.hostname === "res.cloudinary.com" &&
+      parsed.pathname.startsWith(`/${env.CLOUDINARY_CLOUD_NAME}/image/upload/`) &&
+      parsed.pathname.includes(`/styled/users/${userId}/`)
+    );
+  }
+
+  /**
+   * Is this a public image of our Cloudinary account (any folder)? Only those are sent to Claude
+   * by URL: an unreachable URL would make the whole AI request fail.
+   *
+   * @param url - an image URL from the database
+   * @returns true for https://res.cloudinary.com/<our cloud>/image/upload/...
+   */
+  isCloudinaryUrl(url: string): boolean {
+    return url.startsWith(`https://res.cloudinary.com/${env.CLOUDINARY_CLOUD_NAME}/image/upload/`);
+  }
+
+  /**
+   * The same Cloudinary image, resized on the fly by a URL transformation (Cloudinary creates and
+   * caches the smaller version on first request). Used to send small images to Claude.
+   *
+   * @param url - a public Cloudinary image URL
+   * @param maxSize - longest side in pixels (aspect ratio kept, never enlarged)
+   * @returns the transformed URL
+   */
+  resizedUrl(url: string, maxSize: number): string {
+    return url.replace("/image/upload/", `/image/upload/c_limit,w_${maxSize},h_${maxSize},q_auto,f_jpg/`);
   }
 }
