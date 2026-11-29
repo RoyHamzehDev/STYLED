@@ -37,6 +37,12 @@ export class ItemsController {
     return { items: await this.items.findAll(userId, filters) };
   }
 
+  // READ ONE: GET /api/items/:id (guarded by the controller-level JwtAuthGuard)
+  @Get(":id")
+  async findOne(@UserId() userId: number, @Param("id", new ParseIdPipe("item")) id: number) {
+    return { item: await this.items.findOne(userId, id) };
+  }
+
   // UPDATE: PATCH /api/items/:id
   // Parameter order matters: Nest runs the parameter pipes from the LAST parameter to the first,
   // so the id is declared after the body to be checked first (bad id + bad body → "Invalid item id", like Express)

@@ -31,6 +31,18 @@ export class ItemsService {
     });
   }
 
+  /**
+   * One clothing item of the logged-in user.
+   *
+   * @param userId - the logged-in user
+   * @param id - the item id (already validated by ParseIdPipe)
+   * @returns the item
+   * @throws NotFoundException when the item does not exist or belongs to another user
+   */
+  findOne(userId: number, id: number) {
+    return this.findOwned(userId, id);
+  }
+
   async update(userId: number, id: number, dto: UpdateItemDto) {
     await this.findOwned(userId, id);
 
