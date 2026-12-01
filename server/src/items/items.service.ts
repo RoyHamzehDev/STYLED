@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
-import type { CreateItemDto, ItemFilters, UpdateItemDto } from "@styled/shared";
+import type { CreateItemDto, ItemFilters, NewItemDto, UpdateItemDto } from "@styled/shared";
 import type { Prisma } from "../../generated/prisma/client.js";
+import type { Db } from "../prisma/db.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { stripUndefined } from "../common/utils/strip-undefined.js";
 
@@ -10,8 +11,34 @@ export class ItemsService {
 
   create(userId: number, dto: CreateItemDto) {
     return this.prisma.clothingItem.create({
-      data: { ...dto, userId },
+      // No imageUrl sent = created without a photo (null = "needs photo")
+      data: { ...dto, imageUrl: dto.imageUrl ?? null, userId },
     });
+  }
+
+  /**
+   * Creates wardrobe items WITHOUT a photo (imageUrl null = "needs photo"), as one step of a Daily
+   * Look or outfit-from-photo transaction. The user adds a real photo later with PATCH /api/items/:id.
+   *
+   * Why not cut the piece out of the uploaded photo and use that as the item's photo? Because
+   * that photo is PRIVATE (a selfie, or an outfit cover with authenticated delivery and expiring
+   * signed links) while clothing photos are PUBLIC URLs that anyone holding them can open. A crop
+   * would copy part of a private picture (possibly the user's body or face) into a public file,
+   * so new items simply have no photo until the user chooses one.
+   *
+   * Created one by one (at most 10) so the returned items are in the same order as `items`.
+   *
+   * @param userId - the owner
+   * @param items - name, category, colors, styles, seasons (confidence is not stored on the item)
+   * @param db - the transaction client of the caller
+   * @returns the created items, in input order
+   */
+  async createWithoutPhoto(userId: number, items: NewItemDto[], db: Db = this.prisma) {
+    const created = [];
+    for (const { confidence: _confidence, ...item } of items) {
+      created.push(await db.clothingItem.create({ data: { ...item, imageUrl: null, userId } }));
+    }
+    return created;
   }
 
   findAll(userId: number, { category, style, color, season, search }: ItemFilters) {

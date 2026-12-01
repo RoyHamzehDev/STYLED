@@ -11,14 +11,14 @@ interface UnwornItemRow {
   styles: Style[];
   colors: Color[];
   seasons: Season[];
-  imageUrl: string;
+  imageUrl: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
 
 const EMPTY_STATS: WardrobeStats = {
   totalItems: 0, tops: 0, bottoms: 0, dresses: 0, outerwear: 0, footwear: 0,
-  accessories: 0, other: 0, totalOutfits: 0, favoriteOutfits: 0, totalWears: 0,
+  accessories: 0, other: 0, totalOutfits: 0, favoriteOutfits: 0, totalWears: 0, itemsWithoutPhoto: 0,
 };
 
 // Reads the database views created in the db_business_logic migration. Prisma has no model for

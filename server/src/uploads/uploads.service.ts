@@ -2,8 +2,11 @@ import { Injectable } from "@nestjs/common";
 import { v2 as cloudinary } from "cloudinary";
 import { env } from "../config/env.js";
 
-// How long a signed Daily Look URL works (the client asks for a fresh one when it reloads)
-export const LOOK_URL_TTL_SECONDS = 15 * 60;
+// How long a signed private image URL works (the client asks for a fresh one when it reloads)
+export const PRIVATE_URL_TTL_SECONDS = 15 * 60;
+
+/** Private photo folders: Daily Look selfies and outfit cover photos */
+export type PrivateFolder = "looks" | "outfits";
 
 @Injectable()
 export class UploadsService {
@@ -34,17 +37,19 @@ export class UploadsService {
   }
 
   /**
-   * Uploads a Daily Look selfie with AUTHENTICATED delivery: unlike clothing photos it has no
-   * public URL, so only links signed by this server (lookUrl) can show it.
+   * Uploads a private photo (Daily Look selfie or outfit cover) with AUTHENTICATED delivery:
+   * unlike clothing photos it has no public URL, so only links signed by this server
+   * (privateImageUrl) can show it.
    *
-   * @param buffer - the prepared JPEG (resized, metadata stripped)
-   * @param userId - the owner, used for the folder styled/users/<id>/looks
-   * @returns the Cloudinary public id (stored in OutfitPost.imagePublicId)
+   * @param buffer - the prepared JPEG (resized, metadata stripped by preparePrivatePhoto)
+   * @param userId - the owner, used for the folder styled/users/<id>/<folder>
+   * @param folder - "looks" or "outfits"
+   * @returns the Cloudinary public id (stored in OutfitPost.imagePublicId / Outfit.coverImagePublicId)
    */
-  uploadLook(buffer: Buffer, userId: number): Promise<string> {
+  uploadPrivateImage(buffer: Buffer, userId: number, folder: PrivateFolder): Promise<string> {
     return new Promise((resolve, reject) => {
       const stream = cloudinary.uploader.upload_stream(
-        { folder: `styled/users/${userId}/looks`, resource_type: "image", type: "authenticated", format: "jpg" },
+        { folder: `styled/users/${userId}/${folder}`, resource_type: "image", type: "authenticated", format: "jpg" },
         (error, result) => {
           if (error || !result) {
             reject(error ?? new Error("Upload failed"));
@@ -58,15 +63,15 @@ export class UploadsService {
   }
 
   /**
-   * A temporary link to a Daily Look selfie. Cloudinary's download API checks the signature AND
+   * A temporary link to a private photo. Cloudinary's download API checks the signature AND
    * the expiry time, so the link stops working after `ttlSeconds` (a plain signed delivery URL
    * would work forever once shared).
    *
-   * @param publicId - OutfitPost.imagePublicId
+   * @param publicId - the stored Cloudinary public id
    * @param ttlSeconds - lifetime of the link
    * @returns an HTTPS URL that serves the image until it expires
    */
-  lookUrl(publicId: string, ttlSeconds = LOOK_URL_TTL_SECONDS): string {
+  privateImageUrl(publicId: string, ttlSeconds = PRIVATE_URL_TTL_SECONDS): string {
     return cloudinary.utils.private_download_url(publicId, "jpg", {
       type: "authenticated",
       resource_type: "image",
@@ -75,17 +80,18 @@ export class UploadsService {
   }
 
   /**
-   * Deletes Daily Look selfies. Never throws: a failed delete is logged (the photo is then an
+   * Deletes private photos. Never throws: a failed delete is logged (the photo is then an
    * orphan in Cloudinary) but must not undo a database change that already succeeded.
    *
-   * @param publicIds - OutfitPost.imagePublicId values
+   * @param publicIds - stored Cloudinary public ids (null/undefined entries are skipped)
    */
-  async deleteLooks(publicIds: string[]): Promise<void> {
+  async deletePrivateImages(publicIds: (string | null | undefined)[]): Promise<void> {
     for (const publicId of publicIds) {
+      if (!publicId) continue;
       try {
         await cloudinary.uploader.destroy(publicId, { type: "authenticated", resource_type: "image", invalidate: true });
       } catch (error) {
-        console.error(`Could not delete Daily Look image ${publicId}`, error);
+        console.error(`Could not delete private image ${publicId}`, error);
       }
     }
   }
@@ -117,11 +123,11 @@ export class UploadsService {
    * Is this a public image of our Cloudinary account (any folder)? Only those are sent to Claude
    * by URL: an unreachable URL would make the whole AI request fail.
    *
-   * @param url - an image URL from the database
+   * @param url - an image URL from the database (null = item without photo)
    * @returns true for https://res.cloudinary.com/<our cloud>/image/upload/...
    */
-  isCloudinaryUrl(url: string): boolean {
-    return url.startsWith(`https://res.cloudinary.com/${env.CLOUDINARY_CLOUD_NAME}/image/upload/`);
+  isCloudinaryUrl(url: string | null): url is string {
+    return url !== null && url.startsWith(`https://res.cloudinary.com/${env.CLOUDINARY_CLOUD_NAME}/image/upload/`);
   }
 
   /**

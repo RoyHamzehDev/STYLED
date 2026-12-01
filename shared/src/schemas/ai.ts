@@ -77,37 +77,56 @@ export const TagSuggestionSchema = z
 export type TagItemRequest = z.infer<typeof TagItemRequestSchema>;
 export type TagSuggestion = z.output<typeof TagSuggestionSchema>["suggestion"];
 
-// ============================ Feature 2: Daily Look analysis ============================
+// ======================= Feature 2: outfit photo analysis (Daily Looks, outfit from photo) =======================
 
-// Step (a): what is the person wearing?
+export const PHOTO_TYPES = ["PERSON_WEARING", "FLAT_LAY", "OTHER"] as const;
+
+// Step (a): what kind of photo is it, and which pieces does it show? Each piece is described as
+// a ready-to-create wardrobe item, so an unmatched piece can be added to the wardrobe as is.
 export const AiGarmentsAnswerSchema = z.object({
-  hasPerson: z.boolean().describe("true only if a person wearing clothes is visible"),
+  photoType: z
+    .enum(PHOTO_TYPES)
+    .describe("PERSON_WEARING: a person wearing clothes; FLAT_LAY: clothing pieces laid out without a person; OTHER: anything else"),
   garments: z.array(
     z.object({
+      name: z.string().describe("Short item name, 2 to 4 words, e.g. 'Light blue denim jacket'"),
       category: z.enum(CATEGORIES),
-      colors: z.array(z.enum(COLORS)).describe("Main colors of this garment"),
-      description: z.string().describe("Short description, e.g. 'light blue denim jacket'"),
+      colors: z.array(z.enum(COLORS)).describe("Main colors of this piece, most dominant first"),
+      styles: z.array(z.enum(STYLES)).describe("Only styles that clearly fit, otherwise empty"),
+      seasons: z.array(z.enum(SEASONS)).describe("Only if clearly identifiable, otherwise empty"),
+      description: z.string().describe("One short sentence: type, color, pattern, notable details"),
+      confidence: z.number().describe("0 to 1: how sure you are about the category and colors"),
     })
   ),
 });
 
 export const GarmentsSchema = z.object({
-  hasPerson: z.boolean().catch(false),
+  photoType: z.enum(PHOTO_TYPES).catch("OTHER"),
   garments: z
     .array(z.unknown())
     .catch([])
     .transform((list) =>
       list.flatMap((raw) => {
         const garment = z
-          .object({ category: enumOrNull(CATEGORIES), colors: enumList(COLORS), description: text(120) })
+          .object({
+            name: text(60),
+            category: enumOrNull(CATEGORIES),
+            colors: enumList(COLORS),
+            styles: enumList(STYLES),
+            seasons: enumList(SEASONS),
+            description: text(120),
+            confidence: Confidence,
+          })
           .safeParse(raw);
-        // A garment without a valid category cannot be matched against the wardrobe: drop it
-        return garment.success && garment.data.category ? [{ ...garment.data, category: garment.data.category }] : [];
+        // A piece without a valid category can be neither matched nor created: drop it
+        if (!garment.success || !garment.data.category) return [];
+        const { name, description } = garment.data;
+        return [{ ...garment.data, category: garment.data.category, name: name || description.slice(0, 60) }];
       })
     ),
 });
 
-// Step (b): which candidate wardrobe items are worn?
+// Step (b): which candidate wardrobe items appear, and which garments of step (a) match none?
 export const AiMatchAnswerSchema = z.object({
   matches: z.array(
     z.object({
@@ -115,14 +134,9 @@ export const AiMatchAnswerSchema = z.object({
       confidence: z.number().describe("0 to 1"),
     })
   ),
-  unmatched: z
-    .array(
-      z.object({
-        category: z.enum(CATEGORIES),
-        description: z.string(),
-      })
-    )
-    .describe("Garments worn in the photo that are NOT among the candidates"),
+  unmatchedGarments: z
+    .array(z.number().int())
+    .describe("Numbers of the garments from the list that match NO candidate"),
 });
 
 export const MatchSchema = z.object({
@@ -135,16 +149,11 @@ export const MatchSchema = z.object({
         return match.success ? [match.data] : [];
       })
     ),
-  unmatched: z
+  unmatchedGarments: z
     .array(z.unknown())
     .catch([])
-    .transform((list) =>
-      list.flatMap((raw) => {
-        const garment = z.object({ category: enumOrNull(CATEGORIES), description: text(120) }).safeParse(raw);
-        return garment.success && garment.data.category ? [{ ...garment.data, category: garment.data.category }] : [];
-      })
-    ),
+    .transform((list) => [...new Set(list.filter((n): n is number => Number.isInteger(n)))]),
 });
 
 export type Garment = z.output<typeof GarmentsSchema>["garments"][number];
-export type UnmatchedGarment = z.output<typeof MatchSchema>["unmatched"][number];
+export type PhotoType = (typeof PHOTO_TYPES)[number];

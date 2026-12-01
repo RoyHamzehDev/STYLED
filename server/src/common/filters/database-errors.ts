@@ -20,6 +20,7 @@ const CHECK_MESSAGES: Record<string, string> = {
   ClothingItem_colors_not_empty: "Pick at least one color",
   Outfit_name_not_blank: "Name is required",
   OutfitWear_wornOn_not_future: "The wear date cannot be in the future",
+  ClothingItem_imageUrl_not_blank: "Invalid image URL",
   OutfitPost_caption_length: "Caption must be at most 300 characters",
   OutfitPost_visibility_private_only: "Sharing Daily Looks is not available yet",
   PostItem_confidence_range: "Invalid data",

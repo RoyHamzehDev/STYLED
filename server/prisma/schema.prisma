@@ -79,7 +79,7 @@ model ClothingItem {
   styles    Style[]
   colors    Color[] 
   seasons   Season[] 
-  imageUrl  String
+  imageUrl  String? // null = "needs photo" (added by the AI from an outfit photo, or created without one)
   createdAt DateTime @default(now())
 
   // Wear tracking: maintained by a database trigger on OutfitWear, never written by the API
@@ -110,6 +110,8 @@ model Outfit {
   occasion   String?
   isFavorite Boolean  @default(false)
   shareToken String?  @unique
+  // Cloudinary public id of the optional cover photo (private: authenticated delivery, signed URLs only)
+  coverImagePublicId String?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @default(now()) @updatedAt // same approach as ClothingItem.updatedAt
 

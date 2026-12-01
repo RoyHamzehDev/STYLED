@@ -6,7 +6,7 @@ import sharp from "sharp";
 const MAX_SIDE = 1568;
 
 /**
- * Normalises a selfie before it goes to Claude or Cloudinary:
+ * Normalises a private photo (Daily Look selfie, outfit photo) before it goes to Claude or Cloudinary:
  * - decodes it: a file that only *claims* to be an image (fake mimetype) fails here
  * - applies the EXIF orientation, then drops ALL metadata (EXIF can contain GPS coordinates)
  * - resizes to at most 1568 px and re-encodes as JPEG
@@ -15,7 +15,7 @@ const MAX_SIDE = 1568;
  * @returns a JPEG buffer
  * @throws BadRequestException when the file is not a readable image
  */
-export async function prepareLookPhoto(buffer: Buffer): Promise<Buffer> {
+export async function preparePrivatePhoto(buffer: Buffer): Promise<Buffer> {
   try {
     return await sharp(buffer, { failOn: "error" })
       .rotate() // honour EXIF orientation before the metadata is dropped

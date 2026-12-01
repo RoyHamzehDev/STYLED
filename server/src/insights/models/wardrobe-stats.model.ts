@@ -14,4 +14,5 @@ export class WardrobeStats {
   @Field(() => Int) totalOutfits!: number;
   @Field(() => Int) favoriteOutfits!: number;
   @Field(() => Int) totalWears!: number;
+  @Field(() => Int, { description: "Items created without a photo that still need one" }) itemsWithoutPhoto!: number;
 }

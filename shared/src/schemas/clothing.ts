@@ -12,7 +12,9 @@ export const CreateItemSchema = z.object({
   styles: z.array(z.enum(STYLES)),
   colors: z.array(z.enum(COLORS)).min(1, "Pick at least one color"),
   seasons: z.array(z.enum(SEASONS)),
-  imageUrl: z.url("Invalid image URL"),
+  // Optional: an item can be created without a photo (stored as null = "needs photo") and get one
+  // later through PATCH /api/items/:id { imageUrl }
+  imageUrl: z.url("Invalid image URL").optional(),
 });
 
 export const UpdateItemSchema = CreateItemSchema.partial(); //.partial() makes all fields optional for updates

@@ -1,12 +1,19 @@
 # AI Stylist walkthrough
 
-The AI feature of STYLED, built on the Claude API (Anthropic). It has two parts:
+The AI feature of STYLED, built on the Claude API (Anthropic). It has three parts:
 
 - **Auto-tagging**: the user uploads a photo of a clothing item, and Claude suggests its name, category,
   styles, colours and seasons, which pre-fill the "add item" form.
 - **Daily Looks**: the user takes an outfit-of-the-day selfie, Claude recognises which wardrobe items they
   are wearing, and the user confirms and posts it. Posting also logs a wear, so the wear statistics from the
   database step stay correct. Looks are private for now.
+- **Outfit from a photo** (Part 2): a photo of an outfit, worn or laid out flat, becomes a saved outfit with a
+  private cover photo. In both photo features, pieces that aren't in the wardrobe yet become **items without
+  a photo**.
+
+**Part 1** (sections 1–15) explains the first version: auto-tagging and Daily Looks. **Part 2** (sections 16–25)
+explains the extension: photo-less items and outfit from a photo. Where Part 2 renamed or moved code, Part 1
+already uses the current names, and a note points to the section that changed it.
 
 The changes follow the path a request takes:
 
@@ -16,8 +23,8 @@ The changes follow the path a request takes:
 4. Rate limiting and guards
 5. Feature 1: auto-tagging
 6. Uploads: shared upload rules and private selfies
-7. Preparing a selfie (`look-photo.ts`)
-8. Feature 2a: analysing a selfie (`LookAnalysisService`)
+7. Preparing a selfie (`private-photo.ts`)
+8. Feature 2a: analysing a selfie (now `OutfitAnalysisService`)
 9. Feature 2b: posting a look (`DailyLooksService.create`)
 10. GraphQL for Daily Looks
 11. Database: tables, constraints and triggers
@@ -25,6 +32,19 @@ The changes follow the path a request takes:
 13. Modules
 14. Security summary
 15. Testing and real costs
+
+Part 2:
+
+16. Overview: what changed and why
+17. Database: photo-less items, outfit covers, `itemsWithoutPhoto`
+18. Shared schemas: `new-item.ts`, the multipart fields, the new answer schemas
+19. One analysis for two features (`OutfitAnalysisService`)
+20. Creating items without a photo (`ItemsService.createWithoutPhoto`)
+21. Daily Looks with new items
+22. Outfit from a photo (`OutfitsService.createFromPhoto`)
+23. Private outfit covers: `UploadsService`, REST and GraphQL
+24. GraphQL: `hasPhoto`, `coverImageUrl`, `itemsWithoutPhoto`
+25. Testing, real costs and endpoint counts
 
 Each item has the code (long JSDoc comments shortened to keep it readable), **What & why**, an **Example**, and
 **Differs from typical** where it applies.
@@ -132,14 +152,16 @@ export const TagSuggestionSchema = z
 **Example:** if an answer had `colors: ["BROWN", "BEIGE", "BROWN"]`, `BEIGE` isn't in `COLORS`, so the client
 gets `["BROWN"]`, without the invalid value or the duplicate.
 
-The same pattern is used for the Daily Look steps: `AiGarmentsAnswerSchema` with `GarmentsSchema`, and
-`AiMatchAnswerSchema` with `MatchSchema`. A garment without a valid category is dropped, because it can't be
+The same pattern is used for the analysis steps: `AiGarmentsAnswerSchema` with `GarmentsSchema`, and
+`AiMatchAnswerSchema` with `MatchSchema` (Part 2, section 18, extended both). A garment without a valid category is dropped, because it can't be
 compared to the wardrobe.
 
 **Differs from typical:** most tutorials do `JSON.parse(answer)` and use the result directly, or validate it
 with the same strict schema, which throws on the first odd value.
 
 ### 2.3 `shared/src/schemas/daily-look.ts`
+
+> Part 2 (section 18) moved `jsonField` to `new-item.ts`, made `itemIds` optional and added `newItems`.
 ```ts
 // Multipart form fields always arrive as strings, so arrays are sent as JSON ("[12, 5]")
 function jsonField(value: unknown) {
@@ -391,21 +413,25 @@ needs the same rules for a field called `photo`, so they moved into a small fact
 `POST /api/uploads/image` behaves exactly as before.
 
 ### 6.2 `UploadsService`: new methods
+
+> Part 2 (section 23) made these methods work for any private folder (`looks` for selfies, `outfits` for
+> covers). Their original names were `uploadLook`, `lookUrl` and `deleteLooks`.
+
 ```ts
-uploadLook(buffer: Buffer, userId: number): Promise<string> {
-  // folder styled/users/<id>/looks, type "authenticated", format jpg → resolves with the public_id
+uploadPrivateImage(buffer: Buffer, userId: number, folder: "looks" | "outfits"): Promise<string> {
+  // folder styled/users/<id>/<folder>, type "authenticated", format jpg → resolves with the public_id
 }
 
-lookUrl(publicId: string, ttlSeconds = LOOK_URL_TTL_SECONDS /* 15 min */): string {
+privateImageUrl(publicId: string, ttlSeconds = PRIVATE_URL_TTL_SECONDS /* 15 min */): string {
   return cloudinary.utils.private_download_url(publicId, "jpg", {
     type: "authenticated", resource_type: "image",
     expires_at: Math.floor(Date.now() / 1000) + ttlSeconds,
   });
 }
 
-async deleteLooks(publicIds: string[]): Promise<void> { /* destroy each; log failures, never throw */ }
+async deletePrivateImages(publicIds: (string | null | undefined)[]): Promise<void> { /* destroy each; log failures, never throw */ }
 isOwnImageUrl(url: string, userId: number): boolean { /* https, our cloud, /image/upload/, user's folder */ }
-isCloudinaryUrl(url: string): boolean { /* public image of our cloud */ }
+isCloudinaryUrl(url: string | null): url is string { /* public image of our cloud */ }
 resizedUrl(url: string, maxSize: number): string {
   return url.replace("/image/upload/", `/image/upload/c_limit,w_${maxSize},h_${maxSize},q_auto,f_jpg/`);
 }
@@ -414,12 +440,12 @@ resizedUrl(url: string, maxSize: number): string {
 - **Selfies are private.** Clothing photos are public (`type: "upload"`): anyone with the URL can see them,
   which is fine for a photo of a shirt. A selfie is a photo of a person, so it's uploaded with
   **authenticated delivery** and has **no** public URL at all.
-- **Signed, expiring links.** `lookUrl` signs a download link that stops working after 15 minutes. If the link
+- **Signed, expiring links.** `privateImageUrl` signs a download link that stops working after 15 minutes. If the link
   leaks (copied into a chat, left in browser history), it soon becomes useless. Signing is a local
   computation with the API secret, so it costs no network call.
 - **Only the public id is stored** (`OutfitPost.imagePublicId`), never a URL, because a URL would expire.
   Every read generates a fresh link.
-- **`deleteLooks` never throws.** It runs **after** a database delete succeeded. If Cloudinary is down, the
+- **`deletePrivateImages` never throws.** It runs **after** a database delete succeeded. If Cloudinary is down, the
   photo becomes an orphan in Cloudinary (logged), but the user's delete still succeeds.
 - **`c_limit,w_…,h_…`** is a Cloudinary URL transformation: "fit inside this box, never enlarge".
   Cloudinary creates the smaller version on the first request and caches it.
@@ -434,12 +460,15 @@ what gives a real expiry.
 
 ---
 
-## 7. Preparing a selfie (`server/src/daily-looks/look-photo.ts`)
+## 7. Preparing a selfie (`server/src/uploads/private-photo.ts`)
+
+> Part 2 moved this file from `daily-looks/look-photo.ts` and renamed `prepareLookPhoto` to
+> `preparePrivatePhoto`, because outfit photos go through it too.
 
 ```ts
 const MAX_SIDE = 1568;
 
-export async function prepareLookPhoto(buffer: Buffer): Promise<Buffer> {
+export async function preparePrivatePhoto(buffer: Buffer): Promise<Buffer> {
   try {
     return await sharp(buffer, { failOn: "error" })
       .rotate() // honour EXIF orientation before the metadata is dropped
@@ -464,7 +493,13 @@ export async function prepareLookPhoto(buffer: Buffer): Promise<Buffer> {
 
 ---
 
-## 8. Feature 2a: analysing a selfie (`server/src/daily-looks/look-analysis.service.ts`)
+## 8. Feature 2a: analysing a selfie
+
+> This was `daily-looks/look-analysis.service.ts`. Part 2 (section 19) moved it to
+> `ai/outfit-analysis.service.ts` so outfit-from-photo can use it too. It replaced `hasPerson` with a
+> `photoType`, describes each piece as a ready-to-create item, and also sends items without a photo as
+> text-only candidates. The code below is the first version. The ideas (two steps, candidates picked by our
+> code, ids filtered) are unchanged.
 
 `POST /api/ai/daily-look/analyze` (multipart field `photo`) → `{ matches, unmatched }`. Nothing is stored.
 
@@ -537,13 +572,15 @@ decision.
 
 ## 9. Feature 2b: posting a look (`server/src/daily-looks/daily-looks.service.ts`)
 
+> Part 2 (section 21) adds `newItems`: pieces created without a photo inside the same transaction.
+
 `POST /api/ai/daily-look` (multipart: `photo`, `itemIds`, optional `confidences`, `caption`, `wornOn`) → 201
 `{ look }`. **No AI call happens here**: the user already confirmed the items. So this endpoint has no AI
 guards, works without a key and doesn't count against the limit.
 
 ```ts
 async create(userId: number, photo: Buffer, dto: CreateDailyLookDto) {
-  const jpeg = await prepareLookPhoto(photo);
+  const jpeg = await preparePrivatePhoto(photo);
   const today = new Date().toISOString().slice(0, 10);
   const day = dto.wornOn ?? today;
 
@@ -552,7 +589,7 @@ async create(userId: number, photo: Buffer, dto: CreateDailyLookDto) {
   await this.assertNoLookThatDay(userId, day, today);
 
   // 2. Upload the selfie (slow, so OUTSIDE the transaction)
-  const imagePublicId = await this.uploads.uploadLook(jpeg, userId);
+  const imagePublicId = await this.uploads.uploadPrivateImage(jpeg, userId, "looks");
   try {
     // 3. ONE transaction: outfit (reused or created) → wear → post → post items
     const { postId, outfitReused } = await this.prisma.$transaction(async (tx) => {
@@ -568,7 +605,7 @@ async create(userId: number, photo: Buffer, dto: CreateDailyLookDto) {
     ...
   } catch (error) {
     // 4. The transaction rolled back (nothing was written), so the photo must go too
-    await this.uploads.deleteLooks([imagePublicId]);
+    await this.uploads.deletePrivateImages([imagePublicId]);
     if (/* P2002 on OutfitPost */) throw this.duplicateLook(day, today);
     throw error;
   }
@@ -639,7 +676,7 @@ export class DailyLooksResolver {
   @Mutation(() => DailyLook) updateDailyLook(...)  // caption null or "" clears it
   @Mutation(() => Boolean)  deleteDailyLook(...)   // also deletes the photo and the wear
 
-  @ResolveField(() => String) imageUrl(@Parent() look) { return this.uploads.lookUrl(look.imagePublicId); }
+  @ResolveField(() => String) imageUrl(@Parent() look) { return this.uploads.privateImageUrl(look.imagePublicId); }
   @ResolveField(() => Outfit) outfit(@Parent() look, @Context() ctx) { return ctx.loaders.outfitById.load(look.outfitId); }
   @ResolveField(() => OutfitWear) wear(...)        { return ctx.loaders.wearById.load(look.wearId); }
   @ResolveField(() => [DailyLookItem]) items(...)  { return ctx.loaders.postItemsByPostId.load(look.id); }
@@ -780,24 +817,25 @@ A selfie lives in Cloudinary and its row lives in Postgres. When the row goes, t
 @Module({
   imports: [UploadsModule],
   controllers: [AiController],
-  providers: [AiService, AiRateLimiter, AiConfiguredGuard, AiRateLimitGuard, TaggingService],
-  exports: [AiService, AiRateLimiter, AiConfiguredGuard, AiRateLimitGuard],
+  providers: [AiService, AiRateLimiter, AiConfiguredGuard, AiRateLimitGuard, TaggingService, OutfitAnalysisService],
+  exports: [AiService, AiRateLimiter, AiConfiguredGuard, AiRateLimitGuard, OutfitAnalysisService],
 })
 export class AiModule {}
 
 // daily-looks/daily-looks.module.ts
 @Module({
-  imports: [AiModule, UploadsModule, WearsModule],
+  imports: [AiModule, ItemsModule, UploadsModule, WearsModule],
   controllers: [DailyLooksController],
-  providers: [DailyLooksService, LookAnalysisService, DailyLooksResolver],
+  providers: [DailyLooksService, DailyLooksResolver],
 })
 export class DailyLooksModule {}
 ```
 **What & why**
 - **`AiModule`** owns the Claude client and the limiter. It **exports** them, so `DailyLooksModule` uses the
   *same* `AiRateLimiter` instance. Tagging and analysis therefore share one budget of 20 per hour.
-- **`DailyLooksModule`** reuses `WearsService` (wear logging) and `UploadsService` (photos) instead of
-  duplicating them. `UploadsModule` now exports `UploadsService` for that.
+- **`DailyLooksModule`** reuses `WearsService` (wear logging), `UploadsService` (photos), `ItemsService`
+  (photo-less items, Part 2) and the exported `OutfitAnalysisService` instead of duplicating them.
+  `UploadsModule` exports `UploadsService` for that.
 - Both are registered in `app.module.ts`. The resolver is picked up by the code-first GraphQL schema
   automatically (`schema.gql` gained `DailyLook`, `DailyLookItem`, `PostVisibility` and the 4 operations).
 
@@ -818,6 +856,9 @@ export class DailyLooksModule {}
 | Tagging another user's items | Service check + ST004 triggers |
 | Half-created looks or orphan photos | One transaction; compensating photo delete on failure |
 | Prompt injection in a photo | The AI can only pick from ids we offered; nothing it says is executed |
+| Outfit cover seen by others (Part 2) | Same as selfies: authenticated delivery, signed 15-minute links, public id never exposed |
+| A private photo leaking into a public clothing photo (Part 2) | New items are created without a photo; the private photo is never cropped (section 20) |
+| Unchecked AI suggestion saved as an item (Part 2) | `newItems` go through `NewItemSchema` (same rules as `CreateItemSchema`) and the database CHECKs |
 
 ---
 
@@ -848,3 +889,432 @@ Afterwards the test user, its items and all its Cloudinary images were deleted.
 The test photos were small (about 400 px). Real phone selfies are larger (up to 1568 px after resizing, about
 2,500 tokens, sent in both steps), so a real analysis costs roughly $0.015–0.03. At 20 requests per hour, one
 user can spend at most about $0.60 per hour. More detail and demo requests are in `server/ai-examples.md`.
+
+---
+
+# Part 2: photo-less items and outfit from a photo
+
+## 16. Overview: what changed and why
+
+| Before | After |
+|---|---|
+| The analysis listed pieces that aren't in the wardrobe as `{ category, description }`, and the user had to add them by hand, with a photo | Each unmatched piece comes with a ready-to-create `suggestion` (name, category, colours, styles, seasons, confidence), and posting can create it immediately **without a photo** |
+| Every item needed an `imageUrl` | `imageUrl` is optional: `null` means "needs photo", and the photo can be added later with PATCH |
+| Only Daily Looks used the photo analysis | The same service also serves **outfit from a photo** (a person wearing it, or a flat-lay) |
+| Outfits had no picture | An outfit can have a **private cover photo**, served only through signed, expiring links |
+
+New REST endpoints: `POST /api/ai/outfit-photo/analyze`, `POST /api/outfits/from-photo` and
+`PUT /api/outfits/:id/cover`. Every existing endpoint behaves as before. The one visible change: outfit
+responses gained a `coverImageUrl` field, which is `null` for existing outfits.
+
+---
+
+## 17. Database (`migrations/20261201131050_photo_less_items_and_outfit_covers`)
+
+```prisma
+model ClothingItem {
+  imageUrl  String? // null = "needs photo" (added by the AI from an outfit photo, or created without one)
+}
+model Outfit {
+  // Cloudinary public id of the optional cover photo (private: authenticated delivery, signed URLs only)
+  coverImagePublicId String?
+}
+```
+```sql
+ALTER TABLE "ClothingItem" ALTER COLUMN "imageUrl" DROP NOT NULL;
+ALTER TABLE "Outfit" ADD COLUMN "coverImagePublicId" TEXT;
+
+-- A missing photo is NULL, never an empty string
+ALTER TABLE "ClothingItem" ADD CONSTRAINT "ClothingItem_imageUrl_not_blank"
+  CHECK ("imageUrl" IS NULL OR btrim("imageUrl") <> '');
+
+-- WardrobeStats gets one more column, at the end
+CREATE OR REPLACE VIEW "WardrobeStats" AS
+SELECT ..., coalesce(i.without_photo, 0) AS "itemsWithoutPhoto"
+FROM "User" u
+LEFT JOIN (SELECT "userId", ..., (count(*) FILTER (WHERE "imageUrl" IS NULL))::integer AS without_photo
+           FROM "ClothingItem" GROUP BY "userId") i ON ...
+```
+**What & why**
+- **Additive and backward compatible**, like every earlier migration. Dropping NOT NULL and adding a nullable
+  column can't break existing readers or writers. Before the CHECK was written, the existing data was
+  checked: 0 rows violated it.
+- **One meaning for "no photo".** Without the CHECK, "no photo" could be `NULL`, `''` or `'   '`, and every query
+  and the client would have to test all three. The CHECK makes `NULL` the only form, so the view can simply
+  count `"imageUrl" IS NULL`.
+- **`CREATE OR REPLACE VIEW` can only add columns at the end.** The existing columns keep their names, order
+  and types, so `InsightsService` and every other reader of the view keep working.
+- **The cover stores a public id, not a URL**, for the same reason as Daily Looks: the URL is signed on each
+  read and expires.
+
+**Example:** a user with 8 items, 3 of them created from a photo → `wardrobeStats { itemsWithoutPhoto }` = 3.
+After a photo is added to one of them → 2. The view computes this, with no counter column to keep in sync.
+
+**Differs from typical:** apps usually store a placeholder image URL for "no photo". Here `NULL` is an explicit
+state that the database counts and constrains.
+
+---
+
+## 18. Shared schemas
+
+### 18.1 `clothing.ts`: `imageUrl` optional
+```ts
+  // Optional: an item can be created without a photo (stored as null = "needs photo") and get one
+  // later through PATCH /api/items/:id { imageUrl }
+  imageUrl: z.url("Invalid image URL").optional(),
+```
+**What & why:** `UpdateItemSchema` is `CreateItemSchema.partial()`, so PATCH automatically accepts the photo
+later. An empty string is still invalid (`z.url`), and so is the database CHECK. `ItemsService.create` stores
+a missing `imageUrl` as an explicit `null`.
+
+### 18.2 New `new-item.ts`: what both multipart endpoints share
+```ts
+export const NewItemSchema = CreateItemSchema.omit({ imageUrl: true }).extend({
+  styles: z.array(z.enum(STYLES)).default([]),
+  seasons: z.array(z.enum(SEASONS)).default([]),
+  confidence: z.number().min(0).max(1).default(1),
+});
+
+export const ItemIdsField = z.preprocess(jsonField, z.array(z.number().int().positive(), "...").default([]));
+export const NewItemsField = z.preprocess(jsonField, z.array(NewItemSchema, "...").default([]));
+
+export function checkPieces(value: { itemIds: number[]; newItems: unknown[] }, ctx: z.RefinementCtx) {
+  // 1 to 10 pieces in total (itemIds + newItems), no item id twice
+}
+```
+**What & why**
+- **`NewItemSchema` is built from `CreateItemSchema`**, not copied. Name, category and "at least one colour"
+  are the same rules as for a normal item. If those rules change, new items follow automatically.
+- **An AI suggestion is still untrusted** by the time it comes back from the client, which could have edited
+  it. So `newItems` are validated like any item: a colour outside `COLORS` gives a 400 with the field
+  `newItems.0.colors.0`.
+- **`checkPieces`** counts both lists together. The database trigger from step 1 allows at most 10 items per
+  outfit, so 7 existing + 4 new items must be refused before anything is uploaded.
+- `CreateDailyLookSchema` and the new `CreateOutfitFromPhotoSchema` (in `outfit.ts`, reusing
+  `CreateOutfitSchema.shape.name` and `.occasion`) both use these fields.
+
+### 18.3 `ai.ts`: new answer schemas
+```ts
+export const PHOTO_TYPES = ["PERSON_WEARING", "FLAT_LAY", "OTHER"] as const;
+
+export const AiGarmentsAnswerSchema = z.object({
+  photoType: z.enum(PHOTO_TYPES).describe("PERSON_WEARING: ...; FLAT_LAY: ...; OTHER: anything else"),
+  garments: z.array(z.object({
+    name, category, colors, styles, seasons, description, confidence   // a ready-to-create item
+  })),
+});
+
+export const AiMatchAnswerSchema = z.object({
+  matches: z.array(z.object({ itemId: z.number().int(), confidence: z.number() })),
+  unmatchedGarments: z.array(z.number().int()).describe("Numbers of the garments from the list that match NO candidate"),
+});
+```
+**What & why**
+- **`photoType` instead of `hasPerson`.** A yes/no question can't express "it's a flat-lay". Each feature now
+  decides which types it accepts: Daily Looks accept `PERSON_WEARING`, and outfit-from-photo accepts
+  `PERSON_WEARING` or `FLAT_LAY`.
+- **Step (a) describes each piece completely** (name, colours, styles, seasons). Step (b) no longer repeats the
+  unmatched pieces: it only returns their **numbers**. The suggestion text therefore comes from one place, and
+  step (b)'s output is a few dozen tokens.
+- The lenient `GarmentsSchema` cleans every field as before (invalid enum values dropped, text trimmed and
+  cut, confidence clamped). An empty name falls back to the description.
+
+---
+
+## 19. One analysis for two features (`server/src/ai/outfit-analysis.service.ts`)
+
+```ts
+export interface AnalysisOptions {
+  task: "daily-look" | "outfit-photo";   // label for the cost logs
+  accept: PhotoType[];                   // which photo types this feature accepts
+  rejectMessage: string;                 // 400 message otherwise
+}
+
+async analyze(userId: number, photo: Buffer, options: AnalysisOptions): Promise<OutfitAnalysis> {
+  // (a) pieces
+  const { photoType, garments } = GarmentsSchema.parse(garmentsAnswer);
+  if (!options.accept.includes(photoType) || garments.length === 0) {
+    throw new BadRequestException(options.rejectMessage);
+  }
+  // candidates, then (b)
+  for (const item of candidates) {
+    const label = `Candidate id ${item.id}: ${item.category}, ${JSON.stringify(item.name)}, colors ${item.colors.join("/")}`;
+    if (this.uploads.isCloudinaryUrl(item.imageUrl)) {
+      content.push({ type: "text", text: label },
+                   { type: "image", source: { type: "url", url: this.uploads.resizedUrl(item.imageUrl, THUMBNAIL_SIZE) } });
+    } else {
+      content.push({ type: "text", text: `${label} (no photo: judge from this description only)` });
+    }
+  }
+  ...
+  return { matches, unmatched: this.toUnmatched(garments, parsed.unmatchedGarments) };
+}
+```
+The two callers differ only in their options:
+```ts
+// DailyLooksController: a Daily Look must show the user wearing the outfit
+this.analysis.analyze(userId, photo.buffer, { task: "daily-look", accept: ["PERSON_WEARING"],
+  rejectMessage: "We couldn't see a person wearing clothes in this photo" });
+
+// AiController, POST /api/ai/outfit-photo/analyze: a flat-lay is fine too
+this.analysis.analyze(userId, photo.buffer, { task: "outfit-photo", accept: ["PERSON_WEARING", "FLAT_LAY"],
+  rejectMessage: "We couldn't see an outfit or clothing pieces in this photo" });
+```
+**What & why**
+- **No duplicated code.** The two-step logic, candidate picking, id filtering and error handling exist once.
+  The service moved from `daily-looks/` to `ai/` and is exported by `AiModule`, because it's no longer specific
+  to Daily Looks.
+- **One prompt for both photo types.** It describes the rule for each case ("for PERSON_WEARING, what the
+  person is wearing; for FLAT_LAY, every piece shown"), so the analysis itself is identical and only the
+  acceptance differs.
+- **Text-only candidates (point 5).** An item without a photo is still sent to step (b) as one line of text:
+  id, category, name and colours. The prompt tells Claude to match such a candidate only if it clearly fits,
+  and with a lower confidence. Items with a non-Cloudinary URL (which Claude couldn't download) are sent the
+  same way instead of being skipped.
+- **`toUnmatched`** turns the numbers from step (b) back into the step (a) pieces and drops any piece without a
+  valid colour, because an item needs at least one.
+- **The rate limit applies to both** analyse endpoints, through the same `AiRateLimitGuard` and the shared
+  `AiRateLimiter`.
+
+**Example (real run):**
+- The first analysis of a street photo matched the blazer and shoes and suggested "Burgundy chino trousers",
+  "Light striped shirt" and "Pink socks".
+- After those were posted as new items, a second analysis of the same photo matched all three **photo-less**
+  items (0.65, 0.6, 0.6), and `unmatched` was empty.
+
+**Differs from typical:** most apps would write a second, slightly different service for the new feature.
+Here the difference is data (`AnalysisOptions`), not code.
+
+---
+
+## 20. Creating items without a photo (`ItemsService.createWithoutPhoto`)
+
+```ts
+/**
+ * Why not cut the piece out of the uploaded photo and use that as the item's photo? Because
+ * that photo is PRIVATE (a selfie, or an outfit cover with authenticated delivery and expiring
+ * signed links) while clothing photos are PUBLIC URLs that anyone holding them can open. A crop
+ * would copy part of a private picture (possibly the user's body or face) into a public file,
+ * so new items simply have no photo until the user chooses one.
+ */
+async createWithoutPhoto(userId: number, items: NewItemDto[], db: Db = this.prisma) {
+  const created = [];
+  for (const { confidence: _confidence, ...item } of items) {
+    created.push(await db.clothingItem.create({ data: { ...item, imageUrl: null, userId } }));
+  }
+  return created;
+}
+```
+**What & why**
+- **Never crop the private photo (point 4).** It would be the obvious shortcut, and it would quietly break the
+  privacy model of section 6: a piece of a private selfie would end up as a public URL. The comment explains
+  this where the decision is made.
+- **`db: Db`**: the caller passes its transaction client, so the new items are created inside the caller's
+  transaction and disappear if it rolls back. `Db` moved to `prisma/db.ts`, because items, outfits, wears and
+  Daily Looks all use it now.
+- **One by one, not `createMany`**: there are at most 10, and the returned items must line up with the input so
+  that each one's AI `confidence` reaches the right `PostItem`.
+- `confidence` belongs to the post (how sure the AI was in *that* photo), not to the item, so it's removed here.
+
+---
+
+## 21. Daily Looks with new items (`DailyLooksService.create`)
+
+```ts
+// inside the existing transaction, before the outfit is created
+const newItems = await this.items.createWithoutPhoto(userId, dto.newItems, tx);
+const itemIds = [...dto.itemIds, ...newItems.map((item) => item.id)];
+const confidences = [
+  ...dto.itemIds.map((_, i) => dto.confidences?.[i] ?? 1),
+  ...dto.newItems.map((item) => item.confidence),
+];
+
+// An outfit with EXACTLY these items. With new items there can be none (they did not exist a moment ago).
+const existing = newItems.length > 0 ? undefined : (await tx.outfit.findMany(...)).find(...);
+```
+**What & why**
+- **The same transaction** now runs: new items → outfit → wear → post → post items. If any step fails, the new
+  items are rolled back too, and the selfie is deleted (unchanged compensation).
+- **Wear counts work automatically.** The new items are in the outfit before the wear is logged, so the step 1
+  trigger gives them `wearCount: 1` and `lastWornAt` = that day.
+- **Skipping the "reuse an outfit" search** when there are new items: an existing outfit can't contain items
+  created a moment ago.
+- The response's `look` gains `newItemIds`, next to `outfitReused`, so the UI can offer "add a photo".
+
+---
+
+## 22. Outfit from a photo (`OutfitsService.createFromPhoto`, `POST /api/outfits/from-photo`)
+
+```ts
+async createFromPhoto(userId: number, photo: Buffer, dto: CreateOutfitFromPhotoDto) {
+  const jpeg = await preparePrivatePhoto(photo);
+  await this.assertOwnsItems(userId, dto.itemIds);            // fail fast, before spending an upload
+
+  const coverImagePublicId = await this.uploads.uploadPrivateImage(jpeg, userId, "outfits");
+  try {
+    const { outfit, newItemIds } = await this.prisma.$transaction(async (tx) => {
+      await this.assertOwnsItems(userId, dto.itemIds, tx);
+      const newItems = await this.items.createWithoutPhoto(userId, dto.newItems, tx);
+      const itemIds = [...dto.itemIds, ...newItems.map((item) => item.id)];
+      const outfit = await tx.outfit.create({
+        data: { userId, name: dto.name, occasion: dto.occasion ?? null, coverImagePublicId,
+                clothingItems: { create: itemIds.map((clothingItemId) => ({ clothingItemId })) } },
+        include: outfitInclude,
+      });
+      return { outfit, newItemIds: newItems.map((item) => item.id) };
+    }, { maxWait: 10000, timeout: 15000 });
+    return { outfit: this.toResponse(outfit), newItemIds };
+  } catch (error) {
+    await this.uploads.deletePrivateImages([coverImagePublicId]);   // rolled back: the cover must go too
+    throw error;
+  }
+}
+```
+**What & why**
+- **The same pattern as posting a Daily Look**:
+  1. Validate cheaply.
+  2. Upload outside the transaction, because it's slow.
+  3. Write everything in one transaction.
+  4. On failure, delete the uploaded photo.
+- **No AI call** in this endpoint: the analysis happened before, and the user confirmed the pieces. So there are
+  no AI guards here, it works without a key, and it doesn't use the hourly limit.
+- **An outfit only.** No wear and no Daily Look are created. A photo of an outfit isn't a record of wearing it,
+  so the new items start with `wearCount: 0`.
+- **Multipart `occasion`**: an empty form field arrives as `""`, which the schema turns into "no occasion".
+
+**Example (real run, flat-lay):** `itemIds: [191]` plus two suggestions → 201, an outfit with 3 items (2 of
+them without a photo), a signed `coverImageUrl`, and `newItemIds: [199, 200]`.
+
+---
+
+## 23. Private outfit covers
+
+### 23.1 `UploadsService`: one set of methods for every private photo
+```ts
+export type PrivateFolder = "looks" | "outfits";
+uploadPrivateImage(buffer, userId, folder: PrivateFolder): Promise<string>   // authenticated delivery
+privateImageUrl(publicId, ttlSeconds = PRIVATE_URL_TTL_SECONDS): string      // signed, expires in 15 min
+deletePrivateImages(publicIds: (string | null | undefined)[]): Promise<void> // skips null, never throws
+```
+**What & why:** selfies and covers need exactly the same protection, so the three Daily Look methods became
+generic ones with a `folder` parameter instead of being copied. `deletePrivateImages` skips `null`, so callers
+can pass an optional cover without an `if`.
+
+### 23.2 REST responses
+```ts
+toResponse(outfit: OutfitWithItems) {
+  const { clothingItems, coverImagePublicId, ...rest } = outfit;
+  return {
+    ...rest,
+    coverImageUrl: coverImagePublicId ? this.uploads.privateImageUrl(coverImagePublicId) : null,
+    items: clothingItems.map((link) => link.clothingItem),
+  };
+}
+```
+**What & why:** every REST outfit response (create, list, get, update, from-photo, cover) goes through this one
+method. It **removes** the public id and **adds** a freshly signed link, so a Cloudinary id never reaches
+the client.
+
+### 23.3 Replacing and deleting
+```ts
+// PUT /api/outfits/:id/cover
+const { coverImagePublicId: oldCover } = await this.findOwned(userId, id);   // 404 for another user's outfit
+const coverImagePublicId = await this.uploads.uploadPrivateImage(jpeg, userId, "outfits");
+outfit = await this.prisma.outfit.update({ where: { id }, data: { coverImagePublicId }, include: outfitInclude });
+// (if the update fails, the NEW image is deleted)
+await this.uploads.deletePrivateImages([oldCover]);                        // only after the DB points to the new one
+
+// DELETE /api/outfits/:id
+await this.uploads.deletePrivateImages([coverImagePublicId, ...posts.map((post) => post.imagePublicId)]);
+```
+**What & why**
+- **The old cover is deleted last.** If the database update failed after the old image had already been
+  deleted, the outfit would point to a missing photo.
+- **Deleting an outfit** now deletes its cover as well as its Daily Look selfies, using the same "read the ids
+  first, delete the files after the rows" rule as section 12.
+- `PUT /api/outfits/:id/cover` was added so "replace the cover" has a real entry point. It also lets the UI put
+  a cover on an outfit that was created without one.
+
+---
+
+## 24. GraphQL: `hasPhoto`, `coverImageUrl`, `itemsWithoutPhoto`
+
+```ts
+// items/clothing-item.resolver.ts (new)
+@Resolver(() => ClothingItem)
+export class ClothingItemResolver {
+  @ResolveField(() => Boolean) hasPhoto(@Parent() item: ClothingItem) { return item.imageUrl !== null; }
+}
+
+// outfits/outfits.resolver.ts
+@ResolveField(() => String, { nullable: true })
+coverImageUrl(@Parent() outfit: OutfitParent): string | null {
+  if (outfit.coverImageUrl !== undefined) return outfit.coverImageUrl;   // already signed by the service
+  return outfit.coverImagePublicId ? this.uploads.privateImageUrl(outfit.coverImagePublicId) : null;
+}
+```
+Schema changes in `schema.gql`:
+- `ClothingItem.imageUrl` changed from `String!` to `String`.
+- New fields: `ClothingItem.hasPhoto: Boolean!`, `Outfit.coverImageUrl: String`, and
+  `WardrobeStats.itemsWithoutPhoto: Int!`.
+
+**What & why**
+- **`hasPhoto` is computed**, not stored: it's simply `imageUrl !== null`. A resolver for the `ClothingItem` type
+  adds it wherever an item appears (`Outfit.items`, `DailyLook.items`, `unwornItems`), without changing those
+  resolvers.
+- **`coverImageUrl` handles both kinds of parent.** Database rows (from `outfits`, `outfit` and the DataLoaders)
+  carry the public id, while `setFavorite` reuses the REST update and gets an already-signed URL.
+- **`itemsWithoutPhoto`** comes straight from the view (section 17), so the model only needed one field.
+
+---
+
+## 25. Testing, real costs and endpoint counts
+
+### 25.1 What was tested
+**Regression:** the REST smoke test was identical except for the new `"coverImageUrl": null` on outfits, and
+the GraphQL suite passed in full.
+
+**New end-to-end test:** 51 checks against a local server with real Claude calls and real Cloudinary uploads,
+all passing:
+
+| Area | Checks |
+|---|---|
+| Items created manually without a photo | 201 with `imageUrl: null`; GET works; `""` is still rejected; `itemsWithoutPhoto` = 1 |
+| Daily Look with new items | Analysis returns ready-to-create suggestions; posting with `newItems` creates them without a photo; they're in the outfit, the wear and the post with the AI's confidence; `wearCount` 1 and `lastWornAt` today; `itemsWithoutPhoto` + 3 |
+| Photo-less items in a later analysis | Matched as text-only candidates (3 of 3) |
+| Adding a photo later | PATCH `imageUrl` → `hasPhoto: true`, `itemsWithoutPhoto` − 1 |
+| Outfit photo analysis | Flat-lay accepted (the notebook in it was ignored); a person photo accepted too; Daily Look analysis rejects the flat-lay |
+| Outfit from photo | 201, new items linked, public id hidden, no wear and no Daily Look, new items unworn, exactly one cover uploaded |
+| Cover privacy | The signed URL serves the image; the plain authenticated URL gives 401, the plain public URL 404, an expired link 401 and a tampered signature 401 |
+| Cover lifecycle | PUT replaces it (the old image is gone from Cloudinary); DELETE of the outfit deletes the cover and keeps the items |
+| Transaction failure | A NUL character in a new item's name passes Zod but fails in Postgres **inside** the transaction. For both outfit-from-photo and Daily Looks, nothing was saved and the uploaded photo was deleted |
+| Ownership | Another user's item (from-photo → 400 before any upload; Daily Look → 400); another user's outfit cover → 404; another user's photo-less item → 404; GraphQL → `NOT_FOUND` |
+| Validation | No pieces → 400; a colour outside the enum in `newItems` → 400; no photo → 400 |
+
+The test users, their items and all their Cloudinary images were deleted afterwards, and the database is back
+to its earlier counts.
+
+**Findings:**
+- **One weak match.** On the flat-lay, a photo-less "Light striped shirt" (known only by its name and colours)
+  was matched to a different striped top, with confidence **0.45**. Text-only candidates are weaker evidence by
+  nature. The UI should pre-tick only matches of 0.6 or more (`ai-examples.md`, section 8).
+- **NUL characters give a 500.** A NUL character in any text field gives a 500, not a 400. This was already
+  true for `POST /api/items` before this step. A one-line Zod rule in the shared schemas would turn it into a 400.
+
+### 25.2 Real costs (Claude Sonnet 5.5)
+| Call | Cost |
+|---|---|
+| One analysis of a 400 px person photo (2 calls) | ~$0.013 (step (a) ~$0.009, step (b) ~$0.004) |
+| One analysis of a 1280 px flat-lay (2 calls) | $0.0155 |
+| A rejected photo (step (a) only) | $0.0098 |
+| The whole test (13 Claude calls over 2 runs) | about $0.09 |
+
+Step (a) costs about twice as much as in Part 1, because it now writes a full item description per piece. In
+exchange, the suggestions need no extra call. Real phone photos are larger, at about $0.02–0.035 per analysis.
+
+### 25.3 Endpoint counts
+| | Before Part 2 | After |
+|---|---|---|
+| REST routes (including `/api/health` and `/api/db-check`) | 21 | **24** (+ `POST /api/ai/outfit-photo/analyze`, `POST /api/outfits/from-photo`, `PUT /api/outfits/:id/cover`) |
+| GraphQL operations | 12 (7 queries, 5 mutations) | **12** (unchanged; 3 new fields) |
+| GraphQL share of all endpoints | 12 / 33 = 36% | 12 / 36 = **33%** (requirement: at least 25%) |

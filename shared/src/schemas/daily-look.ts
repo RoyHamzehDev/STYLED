@@ -1,15 +1,6 @@
 import { z } from "zod";
+import { checkPieces, ItemIdsField, jsonField, NewItemsField } from "./new-item.js";
 import { IsoDate } from "./wear.js";
-
-// Multipart form fields always arrive as strings, so arrays are sent as JSON ("[12, 5]")
-function jsonField(value: unknown) {
-  if (typeof value !== "string") return value;
-  try {
-    return JSON.parse(value);
-  } catch {
-    return value; // left as a string: the array check below then reports a clear error
-  }
-}
 
 const Caption = z
   .string()
@@ -21,24 +12,19 @@ const Caption = z
 // POST /api/ai/daily-look (multipart: photo + these fields)
 export const CreateDailyLookSchema = z
   .object({
-    itemIds: z.preprocess(
-      jsonField,
-      z
-        .array(z.number().int().positive(), "itemIds must be a JSON array of item ids")
-        .min(1, "Pick at least one item")
-        .max(10, "An outfit can have at most 10 items")
-    ),
+    itemIds: ItemIdsField,
     // Optional, same order as itemIds: the AI confidence of each match. Items the user added by hand get 1.
     confidences: z.preprocess(jsonField, z.array(z.number().min(0).max(1)).optional()),
+    // Optional: pieces that are not in the wardrobe yet (the analysis' unmatched suggestions);
+    // they are created without a photo in the same transaction as the look
+    newItems: NewItemsField,
     caption: Caption,
     wornOn: IsoDate.nullish(),
   })
   .superRefine((value, ctx) => {
+    checkPieces(value, ctx);
     if (value.confidences && value.confidences.length !== value.itemIds.length) {
       ctx.addIssue({ code: "custom", path: ["confidences"], message: "confidences must have one value per item" });
-    }
-    if (new Set(value.itemIds).size !== value.itemIds.length) {
-      ctx.addIssue({ code: "custom", path: ["itemIds"], message: "Each item can only be added once" });
     }
   });
 

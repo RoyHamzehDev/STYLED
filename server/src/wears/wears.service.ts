@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import type { LogWearDto } from "@styled/shared";
-import { OutfitsService, type Db } from "../outfits/outfits.service.js";
+import { OutfitsService } from "../outfits/outfits.service.js";
+import type { Db } from "../prisma/db.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { UploadsService } from "../uploads/uploads.service.js";
 import { toOutfitWear } from "./wear.mapper.js";
@@ -57,7 +58,7 @@ export class WearsService {
 
     // A wear logged by a Daily Look takes the look with it (database cascade): delete its selfie too
     await this.prisma.outfitWear.delete({ where: { id } });
-    if (wear.post) await this.uploads.deleteLooks([wear.post.imagePublicId]);
+    if (wear.post) await this.uploads.deletePrivateImages([wear.post.imagePublicId]);
 
     const { post: _post, ...row } = wear;
     return toOutfitWear(row);

@@ -23,8 +23,8 @@ export class ClothingItem {
   @Field(() => [Season])
   seasons!: Season[];
 
-  @Field()
-  imageUrl!: string;
+  @Field(() => String, { nullable: true, description: "Public photo URL; null = the item still needs a photo" })
+  imageUrl!: string | null;
 
   @Field(() => Int, { description: "Days worn (kept up to date by a database trigger)" })
   wearCount!: number;

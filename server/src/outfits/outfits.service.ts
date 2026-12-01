@@ -1,11 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import type { CreateOutfitDto, SurpriseQueryDto, UpdateOutfitDto } from "@styled/shared";
+import type { CreateOutfitDto, CreateOutfitFromPhotoDto, SurpriseQueryDto, UpdateOutfitDto } from "@styled/shared";
 import type { Prisma } from "../../generated/prisma/client.js";
+import type { Db } from "../prisma/db.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { ItemsService } from "../items/items.service.js";
+import { preparePrivatePhoto } from "../uploads/private-photo.js";
 import { UploadsService } from "../uploads/uploads.service.js";
-
-// The normal client or the one of an open $transaction, so a method can run inside a transaction
-export type Db = PrismaService | Prisma.TransactionClient;
 
 // Fetch the outfit's items through the join table
 const outfitInclude = {
@@ -14,17 +14,13 @@ const outfitInclude = {
 
 type OutfitWithItems = Prisma.OutfitGetPayload<{ include: typeof outfitInclude }>;
 
-// Flatten { clothingItems: [{ clothingItem: {...} }] } into { items: [{...}] }
-function toOutfitResponse(outfit: OutfitWithItems) {
-  const { clothingItems, ...rest } = outfit;
-  return { ...rest, items: clothingItems.map((link) => link.clothingItem) };
-}
 
 @Injectable()
 export class OutfitsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly uploads: UploadsService
+    private readonly uploads: UploadsService,
+    private readonly items: ItemsService
   ) {}
 
   async create(userId: number, { name, occasion, itemIds }: CreateOutfitDto) {
@@ -43,7 +39,85 @@ export class OutfitsService {
       include: outfitInclude,
     });
 
-    return toOutfitResponse(outfit);
+    return this.toResponse(outfit);
+  }
+
+  /**
+   * Creates an outfit from a photo: the photo becomes the outfit's PRIVATE cover, and pieces that
+   * are not in the wardrobe yet become items without a photo. No AI call (the user already
+   * confirmed the pieces after POST /api/ai/outfit-photo/analyze), and no wear or Daily Look.
+   *
+   * Order of work, so that nothing is left half-done:
+   * 1. cheap checks (photo is a real image, items are the user's)
+   * 2. upload the cover to Cloudinary (slow, outside the transaction)
+   * 3. ONE transaction: new photo-less items → outfit with its items and cover
+   * 4. if step 3 fails, delete the uploaded cover again, so no orphan photo remains
+   *
+   * @param userId - the logged-in user
+   * @param photo - the uploaded outfit photo
+   * @param dto - name, optional occasion, itemIds and newItems
+   * @returns the new outfit (items included, coverImageUrl signed) and the ids of the created items
+   * @throws BadRequestException for someone else's items or a file that is not an image
+   */
+  async createFromPhoto(userId: number, photo: Buffer, dto: CreateOutfitFromPhotoDto) {
+    const jpeg = await preparePrivatePhoto(photo);
+    await this.assertOwnsItems(userId, dto.itemIds); // fail fast, before spending an upload
+
+    const coverImagePublicId = await this.uploads.uploadPrivateImage(jpeg, userId, "outfits");
+    try {
+      const { outfit, newItemIds } = await this.prisma.$transaction(
+        async (tx) => {
+          await this.assertOwnsItems(userId, dto.itemIds, tx);
+          // No crop of the private photo is used as a clothing photo: see ItemsService.createWithoutPhoto
+          const newItems = await this.items.createWithoutPhoto(userId, dto.newItems, tx);
+          const itemIds = [...dto.itemIds, ...newItems.map((item) => item.id)];
+
+          const outfit = await tx.outfit.create({
+            data: {
+              userId,
+              name: dto.name,
+              occasion: dto.occasion ?? null,
+              coverImagePublicId,
+              clothingItems: { create: itemIds.map((clothingItemId) => ({ clothingItemId })) },
+            },
+            include: outfitInclude,
+          });
+          return { outfit, newItemIds: newItems.map((item) => item.id) };
+        },
+        { maxWait: 10000, timeout: 15000 } // see update(): opening a Neon connection can take seconds
+      );
+      return { outfit: this.toResponse(outfit), newItemIds };
+    } catch (error) {
+      // The transaction was rolled back (nothing was written), so the cover must go too
+      await this.uploads.deletePrivateImages([coverImagePublicId]);
+      throw error;
+    }
+  }
+
+  /**
+   * Sets or replaces an outfit's private cover photo. The old cover is deleted from Cloudinary
+   * only after the database points to the new one.
+   *
+   * @param userId - the logged-in user
+   * @param id - the outfit id
+   * @param photo - the new cover photo
+   * @returns the updated outfit with a freshly signed coverImageUrl
+   * @throws NotFoundException when the outfit is missing or another user's
+   */
+  async setCover(userId: number, id: number, photo: Buffer) {
+    const jpeg = await preparePrivatePhoto(photo);
+    const { coverImagePublicId: oldCover } = await this.findOwned(userId, id);
+
+    const coverImagePublicId = await this.uploads.uploadPrivateImage(jpeg, userId, "outfits");
+    let outfit: OutfitWithItems;
+    try {
+      outfit = await this.prisma.outfit.update({ where: { id }, data: { coverImagePublicId }, include: outfitInclude });
+    } catch (error) {
+      await this.uploads.deletePrivateImages([coverImagePublicId]);
+      throw error;
+    }
+    await this.uploads.deletePrivateImages([oldCover]);
+    return this.toResponse(outfit);
   }
 
   async findAll(userId: number) {
@@ -53,7 +127,7 @@ export class OutfitsService {
       include: outfitInclude,
     });
 
-    return outfits.map(toOutfitResponse);
+    return outfits.map((outfit) => this.toResponse(outfit));
   }
 
   /**
@@ -107,7 +181,7 @@ export class OutfitsService {
       throw new NotFoundException("Outfit not found");
     }
 
-    return toOutfitResponse(outfit);
+    return this.toResponse(outfit);
   }
 
   async update(userId: number, id: number, { name, occasion, itemIds, isFavorite }: UpdateOutfitDto) {
@@ -141,16 +215,32 @@ export class OutfitsService {
       });
     }, { maxWait: 10000, timeout: 15000 });
 
-    return toOutfitResponse(outfit);
+    return this.toResponse(outfit);
   }
 
   async remove(userId: number, id: number) {
-    await this.findOwned(userId, id);
-    // The database cascade also deletes the outfit's Daily Looks; their private selfies live in
-    // Cloudinary, so remember them and delete them once the database delete succeeded
+    const { coverImagePublicId } = await this.findOwned(userId, id);
+    // The database cascade also deletes the outfit's Daily Looks. Their selfies and the outfit's
+    // cover live in Cloudinary, so remember them and delete them once the database delete succeeded
     const posts = await this.prisma.outfitPost.findMany({ where: { outfitId: id }, select: { imagePublicId: true } });
     await this.prisma.outfit.delete({ where: { id } });
-    await this.uploads.deleteLooks(posts.map((post) => post.imagePublicId));
+    await this.uploads.deletePrivateImages([coverImagePublicId, ...posts.map((post) => post.imagePublicId)]);
+  }
+
+  /**
+   * The REST shape of an outfit: { clothingItems: [{ clothingItem }] } flattened into { items },
+   * and the private cover's public id replaced by a signed link valid for 15 minutes (or null).
+   *
+   * @param outfit - an outfit row with its items
+   * @returns the outfit as sent to the client
+   */
+  toResponse(outfit: OutfitWithItems) {
+    const { clothingItems, coverImagePublicId, ...rest } = outfit;
+    return {
+      ...rest,
+      coverImageUrl: coverImagePublicId ? this.uploads.privateImageUrl(coverImagePublicId) : null,
+      items: clothingItems.map((link) => link.clothingItem),
+    };
   }
 
   /**
@@ -171,9 +261,9 @@ export class OutfitsService {
     return outfit;
   }
 
-  // Every item must exist AND belong to this user
-  private async assertOwnsItems(userId: number, itemIds: number[]) {
-    const ownedCount = await this.prisma.clothingItem.count({
+  // Every item must exist AND belong to this user (pass `db` to check inside a transaction)
+  private async assertOwnsItems(userId: number, itemIds: number[], db: Db = this.prisma) {
+    const ownedCount = await db.clothingItem.count({
       where: { id: { in: itemIds }, userId },
     });
 

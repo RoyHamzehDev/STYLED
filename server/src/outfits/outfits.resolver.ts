@@ -10,17 +10,22 @@ import { OutfitWear } from "../wears/models/outfit-wear.model.js";
 import { ByIdArgs, OutfitsArgs, SetFavoriteArgs } from "./outfits.args.js";
 import { Outfit } from "./models/outfit.model.js";
 import { OutfitsService } from "./outfits.service.js";
+import { PRIVATE_URL_TTL_SECONDS, UploadsService } from "../uploads/uploads.service.js";
 
-// An outfit as the resolvers pass it around: sometimes it already carries its items
-// (OutfitsService.update returns them), sometimes not (list / findOwned)
-type OutfitParent = Outfit & { items?: ClothingItem[] };
+// An outfit as the resolvers pass it around: a database row (list / findOwned / DataLoaders) with
+// the private coverImagePublicId, or a REST-shaped response (OutfitsService.update) that already
+// carries its items and a signed coverImageUrl
+type OutfitParent = Outfit & { items?: ClothingItem[]; coverImagePublicId?: string | null; coverImageUrl?: string | null };
 
 // A resolver is the GraphQL counterpart of a controller: it maps operations of the schema to methods.
 // Thin on purpose: validation in pipes, logic and ownership checks in OutfitsService.
 @Resolver(() => Outfit)
 @UseGuards(GqlAuthGuard)
 export class OutfitsResolver {
-  constructor(private readonly outfitsService: OutfitsService) {}
+  constructor(
+    private readonly outfitsService: OutfitsService,
+    private readonly uploads: UploadsService
+  ) {}
 
   /**
    * query { outfits(favoritesOnly: true) { ... } }
@@ -82,5 +87,21 @@ export class OutfitsResolver {
   @ResolveField(() => [OutfitWear])
   wears(@Parent() outfit: OutfitParent, @Context() ctx: GqlContext) {
     return ctx.loaders.wearsByOutfitId.load(outfit.id);
+  }
+
+  /**
+   * Field resolver: Outfit.coverImageUrl, a signed link to the private cover photo, valid for
+   * 15 minutes (signing is a local computation, no network call). The public id itself is never exposed.
+   *
+   * @param outfit - the parent outfit
+   * @returns a temporary HTTPS URL, or null when the outfit has no cover
+   */
+  @ResolveField(() => String, {
+    nullable: true,
+    description: `Signed link to the private cover photo, expires after ${PRIVATE_URL_TTL_SECONDS / 60} minutes; null = no cover`,
+  })
+  coverImageUrl(@Parent() outfit: OutfitParent): string | null {
+    if (outfit.coverImageUrl !== undefined) return outfit.coverImageUrl; // already signed by the service
+    return outfit.coverImagePublicId ? this.uploads.privateImageUrl(outfit.coverImagePublicId) : null;
   }
 }

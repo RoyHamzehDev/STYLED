@@ -13,7 +13,7 @@ import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js";
 import type { GqlContext } from "../graphql/gql-context.js";
 import { Outfit } from "../outfits/models/outfit.model.js";
 import { ByIdArgs } from "../outfits/outfits.args.js";
-import { LOOK_URL_TTL_SECONDS, UploadsService } from "../uploads/uploads.service.js";
+import { PRIVATE_URL_TTL_SECONDS, UploadsService } from "../uploads/uploads.service.js";
 import { OutfitWear } from "../wears/models/outfit-wear.model.js";
 import type { DailyLookRow } from "./daily-look.mapper.js";
 import { MyDailyLooksArgs, UpdateDailyLookArgs } from "./daily-looks.args.js";
@@ -81,9 +81,9 @@ export class DailyLooksResolver {
    * @param look - the parent look
    * @returns a temporary HTTPS URL
    */
-  @ResolveField(() => String, { description: `Signed link to the photo, expires after ${LOOK_URL_TTL_SECONDS / 60} minutes` })
+  @ResolveField(() => String, { description: `Signed link to the photo, expires after ${PRIVATE_URL_TTL_SECONDS / 60} minutes` })
   imageUrl(@Parent() look: DailyLookRow) {
-    return this.uploads.lookUrl(look.imagePublicId);
+    return this.uploads.privateImageUrl(look.imagePublicId);
   }
 
   /** Field resolver: the outfit worn (batched by the outfitById DataLoader) */

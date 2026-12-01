@@ -18,8 +18,13 @@ type ClothingItem {
   category: Category!
   colors: [Color!]!
   createdAt: DateTime!
+
+  """false = the item still needs a photo (imageUrl is null)"""
+  hasPhoto: Boolean!
   id: Int!
-  imageUrl: String!
+
+  """Public photo URL; null = the item still needs a photo"""
+  imageUrl: String
 
   """Last day worn, null if never"""
   lastWornAt: DateTime
@@ -111,6 +116,10 @@ type Mutation {
 
 """A saved combination of clothing items"""
 type Outfit {
+  """
+  Signed link to the private cover photo, expires after 15 minutes; null = no cover
+  """
+  coverImageUrl: String
   createdAt: DateTime!
   id: Int!
   isFavorite: Boolean!
@@ -199,6 +208,9 @@ type WardrobeStats {
   dresses: Int!
   favoriteOutfits: Int!
   footwear: Int!
+
+  """Items created without a photo that still need one"""
+  itemsWithoutPhoto: Int!
   other: Int!
   outerwear: Int!
   tops: Int!
