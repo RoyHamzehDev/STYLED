@@ -23,6 +23,12 @@ export class OutfitsService {
     private readonly items: ItemsService
   ) {}
 
+  /**
+   * Creates the outfit and its item links in one query.
+   * @param userId - the logged-in user (from the JWT)
+   * @param dto - name, occasion?, itemIds
+   * @returns the outfit with its items (API shape)
+   */
   async create(userId: number, { name, occasion, itemIds }: CreateOutfitDto) {
     await this.assertOwnsItems(userId, itemIds);
 
@@ -120,6 +126,11 @@ export class OutfitsService {
     return this.toResponse(outfit);
   }
 
+  /**
+   * The user's outfits with items and signed cover links.
+   * @param userId - the logged-in user (from the JWT)
+   * @returns the outfits (API shape)
+   */
   async findAll(userId: number) {
     const outfits = await this.prisma.outfit.findMany({
       where: { userId },
@@ -171,6 +182,13 @@ export class OutfitsService {
     return ids.flatMap((id) => items.find((item) => item.id === id) ?? []);
   }
 
+  /**
+   * One of the user's outfits.
+   * @param userId - the logged-in user (from the JWT)
+   * @param id - outfit id
+   * @returns the outfit (API shape)
+   * @throws NotFoundException when missing or not the user's
+   */
   async findOne(userId: number, id: number) {
     const outfit = await this.prisma.outfit.findFirst({
       where: { id, userId },
@@ -184,6 +202,14 @@ export class OutfitsService {
     return this.toResponse(outfit);
   }
 
+  /**
+   * Updates the outfit; replacing the items and the update run in one transaction.
+   * @param userId - the logged-in user (from the JWT)
+   * @param id - outfit id
+   * @param dto - name?, occasion? (null clears), itemIds?, isFavorite?
+   * @returns the updated outfit (API shape)
+   * @throws NotFoundException when missing or not the user's
+   */
   async update(userId: number, id: number, { name, occasion, itemIds, isFavorite }: UpdateOutfitDto) {
     await this.findOwned(userId, id);
 
@@ -218,6 +244,12 @@ export class OutfitsService {
     return this.toResponse(outfit);
   }
 
+  /**
+   * Deletes the outfit, then its cover and Daily Look images in Cloudinary.
+   * @param userId - the logged-in user (from the JWT)
+   * @param id - outfit id
+   * @throws NotFoundException when missing or not the user's
+   */
   async remove(userId: number, id: number) {
     const { coverImagePublicId } = await this.findOwned(userId, id);
     // The database cascade also deletes the outfit's Daily Looks. Their selfies and the outfit's

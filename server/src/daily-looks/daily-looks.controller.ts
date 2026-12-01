@@ -23,6 +23,15 @@ export class DailyLooksController {
   ) {}
 
   // POST /api/ai/daily-look/analyze (multipart "photo") → 200 { matches, unmatched }. Stores nothing.
+  /**
+   * Finds the user's wardrobe items in a selfie (person wearing clothes only). Stores nothing.
+   * @param userId - the logged-in user (from the JWT)
+   * @param photo - the selfie (multipart "photo")
+   * @returns { matches, unmatched }
+   * @throws BadRequestException (400) when the photo is missing or shows no person wearing clothes
+   * @throws ServiceUnavailableException (503) when the AI is not configured
+   * @throws HttpException (429) over the hourly AI limit
+   */
   @Post("analyze")
   @ApiOperation({ summary: "AI: find my items in a selfie (nothing saved)" })
   @ApiImageUpload("photo")
@@ -44,6 +53,15 @@ export class DailyLooksController {
 
   // POST /api/ai/daily-look (multipart "photo" + itemIds, confidences?, newItems?, caption?, wornOn?) → 201 { look }
   // No AI call here (the user already confirmed the items), so no AI guards: it works without a key.
+  /**
+   * Posts a Daily Look: stores the private selfie, reuses or creates the outfit, logs a wear.
+   * @param dto - itemIds, confidences?, newItems?, caption?, wornOn?
+   * @param photo - the selfie (multipart "photo")
+   * @param userId - the logged-in user (from the JWT)
+   * @returns { look }
+   * @throws BadRequestException (400) for a missing photo or invalid items
+   * @throws ConflictException (409) when a look already exists for that day
+   */
   @Post()
   @ApiOperation({ summary: "Post today's Daily Look (private selfie + confirmed items; also logs a wear)" })
   @ApiImageUpload(

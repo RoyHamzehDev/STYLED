@@ -20,6 +20,12 @@ export class UploadsService {
   }
 
   // Streams the in-memory file to Cloudinary and resolves with its public HTTPS URL
+  /**
+   * Streams an in-memory image to the user's Cloudinary folder.
+   * @param buffer - the image bytes
+   * @param userId - the owner (used for the folder)
+   * @returns the public HTTPS URL
+   */
   uploadImage(buffer: Buffer, userId: number): Promise<string> {
     return new Promise((resolve, reject) => {
       const stream = cloudinary.uploader.upload_stream(

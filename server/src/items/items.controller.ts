@@ -28,6 +28,12 @@ export class ItemsController {
   constructor(private readonly items: ItemsService) {}
 
   // CREATE: POST /api/items
+  /**
+   * Creates an item (without imageUrl = item without a photo).
+   * @param userId - the logged-in user (from the JWT)
+   * @param dto - CreateItemSchema fields
+   * @returns { item }
+   */
   @Post()
   @ApiOperation({ summary: "Add a clothing item (no imageUrl = item without a photo)" })
   @ApiZodBody(CreateItemSchema)
@@ -41,6 +47,12 @@ export class ItemsController {
   }
 
   // READ ALL (with optional filters): GET /api/items?category=TOP&season=WINTER
+  /**
+   * Lists the user's items with optional filters.
+   * @param userId - the logged-in user (from the JWT)
+   * @param filters - category?, style?, color?, season?, search?
+   * @returns { items }
+   */
   @Get()
   @ApiOperation({ summary: "List my items, with optional filters" })
   @ApiQuery({ name: "category", required: false, enum: CATEGORIES })
@@ -58,6 +70,13 @@ export class ItemsController {
   }
 
   // READ ONE: GET /api/items/:id (guarded by the controller-level JwtAuthGuard)
+  /**
+   * One of the user's items.
+   * @param userId - the logged-in user (from the JWT)
+   * @param id - item id
+   * @returns { item }
+   * @throws NotFoundException (404) when missing or not the user's
+   */
   @Get(":id")
   @ApiOperation({ summary: "One of my items" })
   @ApiIdParam("item")
@@ -70,6 +89,14 @@ export class ItemsController {
   // UPDATE: PATCH /api/items/:id
   // Parameter order matters: Nest runs the parameter pipes from the LAST parameter to the first,
   // so the id is declared after the body to be checked first (bad id + bad body → "Invalid item id", like Express)
+  /**
+   * Partially updates an item (send imageUrl to add a photo later).
+   * @param dto - UpdateItemSchema fields
+   * @param id - item id
+   * @param userId - the logged-in user (from the JWT)
+   * @returns { item }
+   * @throws NotFoundException (404) when missing or not the user's
+   */
   @Patch(":id")
   @ApiOperation({ summary: "Update an item (send imageUrl to add a photo later)" })
   @ApiIdParam("item")
@@ -85,6 +112,13 @@ export class ItemsController {
   }
 
   // DELETE: DELETE /api/items/:id → 204 with an empty body
+  /**
+   * Deletes an item.
+   * @param userId - the logged-in user (from the JWT)
+   * @param id - item id
+   * @returns nothing (204)
+   * @throws NotFoundException (404) when missing or not the user's
+   */
   @Delete(":id")
   @HttpCode(204)
   @ApiOperation({ summary: "Delete an item" })

@@ -9,6 +9,12 @@ import { stripUndefined } from "../common/utils/strip-undefined.js";
 export class ItemsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * Creates an item for the user.
+   * @param userId - the logged-in user (from the JWT)
+   * @param dto - the validated item
+   * @returns the created item
+   */
   create(userId: number, dto: CreateItemDto) {
     return this.prisma.clothingItem.create({
       // No imageUrl sent = created without a photo (null = "needs photo")
@@ -41,6 +47,12 @@ export class ItemsService {
     return created;
   }
 
+  /**
+   * The user's items, newest first, with the filters that were sent.
+   * @param userId - the logged-in user (from the JWT)
+   * @param filters - category, style, color, season, search (all optional)
+   * @returns the matching items
+   */
   findAll(userId: number, { category, style, color, season, search }: ItemFilters) {
     // Always limited to the logged-in user's items
     const where: Prisma.ClothingItemWhereInput = { userId };
@@ -70,6 +82,14 @@ export class ItemsService {
     return this.findOwned(userId, id);
   }
 
+  /**
+   * Updates the user's item.
+   * @param userId - the logged-in user (from the JWT)
+   * @param id - item id
+   * @param dto - the fields to change
+   * @returns the updated item
+   * @throws NotFoundException when missing or not the user's
+   */
   async update(userId: number, id: number, dto: UpdateItemDto) {
     await this.findOwned(userId, id);
 
@@ -79,6 +99,12 @@ export class ItemsService {
     });
   }
 
+  /**
+   * Deletes the user's item (its outfit links cascade).
+   * @param userId - the logged-in user (from the JWT)
+   * @param id - item id
+   * @throws NotFoundException when missing or not the user's
+   */
   async remove(userId: number, id: number) {
     await this.findOwned(userId, id);
     await this.prisma.clothingItem.delete({ where: { id } });

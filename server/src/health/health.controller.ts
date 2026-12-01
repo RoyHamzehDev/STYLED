@@ -14,6 +14,10 @@ export class HealthController {
   constructor(private readonly prisma: PrismaService) {}
 
   // GET /api/health
+  /**
+   * Liveness check (used by the host).
+   * @returns { status: "ok" }
+   */
   @Get("health")
   @ApiOperation({ summary: "Liveness check" })
   @ApiResponse({ status: 200, description: '{ status: "ok" }' })
@@ -23,6 +27,11 @@ export class HealthController {
 
   // GET /api/db-check
   // passthrough: we may set the status code ourselves but still just return the body
+  /**
+   * Database connectivity check.
+   * @param res - the response (status set to 500 on failure)
+   * @returns { database: "connected", users } or { database: "error" }
+   */
   @Get("db-check")
   @ApiOperation({ summary: "Database connectivity check" })
   @ApiResponse({ status: 200, description: '{ database: "connected", users }' })

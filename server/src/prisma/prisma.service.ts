@@ -12,6 +12,10 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
   }
 
   // Lifecycle hook: close the pool when the app shuts down (e.g. Ctrl+C, Render redeploy)
+  /**
+   * Closes the database connection pool when the app shuts down.
+   * @returns a promise that resolves once disconnected
+   */
   async onModuleDestroy() {
     await this.$disconnect();
   }

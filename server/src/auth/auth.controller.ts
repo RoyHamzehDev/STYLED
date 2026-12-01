@@ -27,6 +27,12 @@ export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   // POST /api/auth/register → 201 (Nest's default status for POST)
+  /**
+   * Creates an account with email and password.
+   * @param dto - name, email, password (RegisterSchema)
+   * @returns { user }
+   * @throws ConflictException (409) when the email is taken
+   */
   @Post("register")
   @Throttle(AUTH_LIMIT)
   @ApiOperation({ summary: "Create an account (email + password)" })
@@ -38,6 +44,12 @@ export class AuthController {
   }
 
   // POST /api/auth/login → 200 (@HttpCode overrides the POST default)
+  /**
+   * Email + password login.
+   * @param dto - email, password (LoginSchema)
+   * @returns { token, user }
+   * @throws UnauthorizedException (401) for wrong credentials or a Google-only account
+   */
   @Post("login")
   @Throttle(AUTH_LIMIT)
   @ApiOperation({ summary: "Log in with email + password → { token, user }" })
@@ -51,6 +63,14 @@ export class AuthController {
 
   // POST /api/auth/google { credential } → 200 { token, user }, like /login.
   // The guard answers 503 when GOOGLE_CLIENT_ID is not set (before the body is validated).
+  /**
+   * Sign in with Google: verifies Google's ID token and returns our own JWT.
+   * @param dto - { credential } = the ID token from Google Identity Services
+   * @returns { token, user }
+   * @throws UnauthorizedException (401) for an invalid/expired token or an unverified email
+   * @throws ConflictException (409) when the email can't be linked safely
+   * @throws ServiceUnavailableException (503) when GOOGLE_CLIENT_ID is not set
+   */
   @Post("google")
   @Throttle(AUTH_LIMIT)
   @ApiOperation({ summary: "Sign in with Google: send the ID token, get our { token, user }" })
@@ -64,6 +84,12 @@ export class AuthController {
   }
 
   // GET /api/auth/me
+  /**
+   * The logged-in user.
+   * @param userId - the logged-in user (from the JWT)
+   * @returns { user }
+   * @throws NotFoundException (404) when the user no longer exists
+   */
   @Get("me")
   @ApiBearerAuth()
   @ApiOperation({ summary: "The logged-in user" })
@@ -75,6 +101,12 @@ export class AuthController {
   }
 
   // UPDATE PROFILE: PATCH /api/auth/me
+  /**
+   * Updates the profile (only the fields sent).
+   * @param userId - the logged-in user (from the JWT)
+   * @param dto - name?, preferredStyles?, favoriteColors?
+   * @returns { user }
+   */
   @Patch("me")
   @ApiBearerAuth()
   @ApiOperation({ summary: "Update name, preferred styles, favorite colors" })

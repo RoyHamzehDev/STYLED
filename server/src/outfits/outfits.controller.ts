@@ -43,6 +43,13 @@ export class OutfitsController {
   constructor(private readonly outfits: OutfitsService) {}
 
   // CREATE: POST /api/outfits
+  /**
+   * Saves an outfit made of the user's items.
+   * @param userId - the logged-in user (from the JWT)
+   * @param dto - name, occasion?, itemIds (1 to 10)
+   * @returns { outfit }
+   * @throws BadRequestException (400) for invalid or foreign items (database trigger)
+   */
   @Post()
   @ApiOperation({ summary: "Save an outfit (1 to 10 of my items)" })
   @ApiZodBody(CreateOutfitSchema)
@@ -58,6 +65,14 @@ export class OutfitsController {
   // CREATE FROM A PHOTO: POST /api/outfits/from-photo
   // multipart: photo + name, occasion?, itemIds (JSON array), newItems? (JSON array) → 201 { outfit, newItemIds }
   // No AI call here (the user already confirmed the pieces), so no AI guards or rate limit
+  /**
+   * Creates an outfit from a photo: the photo becomes its private cover, new pieces become photo-less items. No AI call.
+   * @param dto - name, occasion?, itemIds, newItems?
+   * @param photo - the outfit photo (multipart "photo")
+   * @param userId - the logged-in user (from the JWT)
+   * @returns { outfit, newItemIds }
+   * @throws BadRequestException (400) for a missing photo or invalid pieces
+   */
   @Post("from-photo")
   @ApiOperation({ summary: "Create an outfit from a photo (the photo becomes its private cover; no AI call)" })
   @ApiImageUpload(
@@ -84,6 +99,11 @@ export class OutfitsController {
   }
 
   // READ ALL: GET /api/outfits
+  /**
+   * Lists the user's outfits with their items and signed cover link.
+   * @param userId - the logged-in user (from the JWT)
+   * @returns { outfits }
+   */
   @Get()
   @ApiOperation({ summary: "List my outfits (with their items and signed cover link)" })
   @ApiResponse({ status: 200, description: "{ outfits }" })
@@ -95,6 +115,13 @@ export class OutfitsController {
   // SURPRISE ME: GET /api/outfits/surprise?season=WINTER
   // Must stay ABOVE @Get(":id"): Nest registers routes in the order they are declared,
   // otherwise "/surprise" would match ":id" (→ 400 "Invalid outfit id")
+  /**
+   * Random outfit suggestion from the surprise_outfit database function (not saved).
+   * @param userId - the logged-in user (from the JWT)
+   * @param query - season?
+   * @returns { items }
+   * @throws BadRequestException (400) when the user lacks a top or a bottom
+   */
   @Get("surprise")
   @ApiOperation({ summary: "Surprise Me: a random suggestion from my wardrobe (not saved)" })
   @ApiQuery({ name: "season", required: false, enum: SEASONS })
@@ -108,6 +135,13 @@ export class OutfitsController {
   }
 
   // READ ONE: GET /api/outfits/:id
+  /**
+   * One of the user's outfits.
+   * @param userId - the logged-in user (from the JWT)
+   * @param id - outfit id
+   * @returns { outfit }
+   * @throws NotFoundException (404) when missing or not the user's
+   */
   @Get(":id")
   @ApiOperation({ summary: "One of my outfits" })
   @ApiIdParam("outfit")
@@ -120,6 +154,14 @@ export class OutfitsController {
   // UPDATE: PATCH /api/outfits/:id
   // Parameter order matters: Nest runs the parameter pipes from the LAST parameter to the first,
   // so the id is declared after the body to be checked first (bad id + bad body → "Invalid outfit id", like Express)
+  /**
+   * Updates name, occasion, items or favourite.
+   * @param dto - UpdateOutfitSchema fields
+   * @param id - outfit id
+   * @param userId - the logged-in user (from the JWT)
+   * @returns { outfit }
+   * @throws NotFoundException (404) when missing or not the user's
+   */
   @Patch(":id")
   @ApiOperation({ summary: "Update an outfit (name, occasion, items, favorite)" })
   @ApiIdParam("outfit")
@@ -136,6 +178,15 @@ export class OutfitsController {
 
   // SET OR REPLACE THE COVER: PUT /api/outfits/:id/cover (multipart "photo") → { outfit }
   // The cover is private (signed, expiring coverImageUrl); the old one is deleted from Cloudinary
+  /**
+   * Sets or replaces the outfit's private cover photo (the old one is deleted).
+   * @param photo - the image (multipart "photo")
+   * @param id - outfit id
+   * @param userId - the logged-in user (from the JWT)
+   * @returns { outfit }
+   * @throws BadRequestException (400) when the photo is missing
+   * @throws NotFoundException (404) when missing or not the user's
+   */
   @Put(":id/cover")
   @ApiOperation({ summary: "Set or replace the outfit's private cover photo" })
   @ApiIdParam("outfit")
@@ -154,6 +205,13 @@ export class OutfitsController {
   }
 
   // DELETE: DELETE /api/outfits/:id → 204 with an empty body
+  /**
+   * Deletes an outfit (its items are kept; its cover and Daily Look selfies are deleted).
+   * @param userId - the logged-in user (from the JWT)
+   * @param id - outfit id
+   * @returns nothing (204)
+   * @throws NotFoundException (404) when missing or not the user's
+   */
   @Delete(":id")
   @HttpCode(204)
   @ApiOperation({ summary: "Delete an outfit (its items are kept)" })

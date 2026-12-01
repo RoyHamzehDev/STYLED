@@ -16,8 +16,15 @@ export class UploadsController {
 
   // POST /api/uploads/image  (multipart/form-data, field name: "image")
   // Order: JwtAuthGuard → FileInterceptor (multer) → handler, like requireAuth → upload.single("image")
+  /**
+   * Uploads a clothing photo to Cloudinary.
+   * @param userId - the logged-in user (from the JWT)
+   * @param file - the image (multipart "image", jpeg/png/webp, max 5 MB)
+   * @returns { imageUrl }
+   * @throws BadRequestException (400) when the file is missing, too big or not an image
+   */
   @Post("image")
-  @ApiOperation({ summary: "Upload a clothing photo (background removed) → { imageUrl }" })
+  @ApiOperation({ summary: "Upload a clothing photo to Cloudinary → { imageUrl }" })
   @ApiImageUpload("image")
   @ApiResponse({ status: 201, description: "{ imageUrl }" })
   @ApiErrors(400, 401)
