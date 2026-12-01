@@ -3,10 +3,11 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Link } from "react-router";
 import { LoginSchema } from "@styled/shared";
 import { useLoginMutation } from "../api/authApi";
-import { getErrorStatus } from "../api/errors";
+import { getErrorMessage, getErrorStatus } from "../api/errors";
 import { AuthCard } from "../components/AuthCard";
 import { FormAlert } from "../components/FormAlert";
 import { FormField } from "../components/FormField";
+import { AuthDivider, GoogleSignInButton } from "../components/GoogleSignInButton";
 import { SubmitButton } from "../components/SubmitButton";
 import { applyFieldErrors, formBannerMessage } from "../utils/formErrors";
 
@@ -34,7 +35,9 @@ export function LoginPage() {
   );
 
   const error = loginResult.error;
-  const errorMessage = getErrorStatus(error) === 401 ? "Invalid email or password" : formBannerMessage(error, FORM_FIELDS);
+  // 401: the server's message, "Invalid email or password" or, for an account created with
+  // Google that has no password, "This account uses Google sign-in"
+  const errorMessage = getErrorStatus(error) === 401 ? getErrorMessage(error) : formBannerMessage(error, FORM_FIELDS);
 
   return (
     <AuthCard
@@ -52,6 +55,9 @@ export function LoginPage() {
         </>
       }
     >
+      <GoogleSignInButton context="signin" />
+      <AuthDivider />
+
       {errorMessage && <FormAlert message={errorMessage} />}
 
       {/* handleSubmit only calls login() when the schema validation passes. */}

@@ -8,6 +8,7 @@ import { LoadingState } from "./LoadingState";
 import { OfflineBanner } from "./OfflineBanner";
 import { RouteErrorFallback } from "./RouteErrorFallback";
 import { Toaster } from "./Toaster";
+import { UserAvatar } from "./UserAvatar";
 import { selectUser } from "../store/authSlice";
 import { selectDraftCount } from "../store/builderSlice";
 import { useAppSelector } from "../store/hooks";
@@ -82,10 +83,19 @@ export function Layout() {
               ))}
             </nav>
 
+            {/* Avatar → profile. ml-auto pushes it and Logout to the right on mobile. */}
+            <Link
+              to="/profile"
+              aria-label={`Profile of ${user.name}`}
+              className="ml-auto flex size-11 shrink-0 items-center justify-center rounded-full transition-opacity duration-200 hover:opacity-80 md:ml-0"
+            >
+              <UserAvatar user={user} className="size-9 text-sm" />
+            </Link>
+
             <button
               type="button"
               onClick={logout}
-              className="ml-auto flex min-h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-medium text-ink-muted transition-colors duration-200 hover:border-ink-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-50 md:ml-0"
+              className="flex min-h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-medium text-ink-muted transition-colors duration-200 hover:border-ink-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-50 md:ml-0"
             >
               <LogOut className="size-4" strokeWidth={1.75} aria-hidden="true" />
               Logout

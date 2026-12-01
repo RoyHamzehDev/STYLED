@@ -1,6 +1,7 @@
 import { createListenerMiddleware } from "@reduxjs/toolkit";
 import { api } from "../api/baseApi";
 import { clearToken, setToken } from "../api/token";
+import { disableGoogleAutoSelect } from "../utils/googleIdentity";
 import { loggedIn, logout } from "./authSlice";
 import { saveDraft } from "./builderStorage";
 import type { RootState } from ".";
@@ -20,6 +21,7 @@ listenerMiddleware.startListening({
   actionCreator: logout,
   effect: async (_action, listenerApi) => {
     clearToken();
+    disableGoogleAutoSelect(); // Google's advice for "Sign in with Google" on logout
     // A 401 dispatches logout from inside a running request. Wait one tick so that request
     // finishes with its own 401 error first; resetting now would abort it instead.
     await listenerApi.delay(0);

@@ -1,14 +1,17 @@
 import { Body, Controller, Get, HttpCode, Patch, Post, UseGuards } from "@nestjs/common";
 import {
+  GoogleAuthSchema,
   LoginSchema,
   RegisterSchema,
   UpdateProfileSchema,
+  type GoogleAuthDto,
   type LoginDto,
   type RegisterDto,
   type UpdateProfileDto,
 } from "@styled/shared";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js";
 import { AuthService } from "./auth.service.js";
+import { GoogleConfiguredGuard } from "./google-token-verifier.js";
 import { JwtAuthGuard } from "./jwt-auth.guard.js";
 import { UserId } from "./user-id.decorator.js";
 
@@ -27,6 +30,15 @@ export class AuthController {
   @HttpCode(200)
   login(@Body(new ZodValidationPipe(LoginSchema)) dto: LoginDto) {
     return this.auth.login(dto);
+  }
+
+  // POST /api/auth/google { credential } → 200 { token, user }, like /login.
+  // The guard answers 503 when GOOGLE_CLIENT_ID is not set (before the body is validated).
+  @Post("google")
+  @HttpCode(200)
+  @UseGuards(GoogleConfiguredGuard)
+  googleLogin(@Body(new ZodValidationPipe(GoogleAuthSchema)) dto: GoogleAuthDto) {
+    return this.auth.googleLogin(dto.credential);
   }
 
   // GET /api/auth/me

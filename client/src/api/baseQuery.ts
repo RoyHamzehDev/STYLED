@@ -110,6 +110,12 @@ const graphql: BaseQueryFn<GraphqlArgs, unknown, ApiError> = async ({ graphql: q
   return { data: body?.data };
 };
 
+/** Every AI endpoint lives under /api/ai/ */
+function isAiRequest(args: ApiArgs): boolean {
+  const url = typeof args === "string" ? args : "url" in args ? args.url : "";
+  return url.startsWith("/api/ai/");
+}
+
 export const AI_LIMIT_MESSAGE = "Too many AI requests, try again later";
 export const AI_UNAVAILABLE_MESSAGE = "AI features are not available right now";
 export const SESSION_EXPIRED_MESSAGE = "Your session has expired. Please log in again.";
@@ -128,7 +134,8 @@ function aiLimitMessage(retryAfter?: number): string {
  * without any page having to remember them:
  * - 401 with a token → logout (ProtectedRoute then redirects to /login) and say why
  * - 429 → "Too many AI requests..." (with the Retry-After wait), as a toast and as the error message
- * - 503 → "AI features are not available right now"
+ * - 503 from an AI endpoint → "AI features are not available right now" (other 503s, such as
+ *   "Google sign-in is not configured", keep the server's message and are shown by their page)
  * - network failure → the offline banner (uiSlice.serverUnreachable) until a request succeeds again
  * 400 (form fields), 404 (not-found state) and other errors are left to the page that made the request.
  */
@@ -161,6 +168,7 @@ const baseQueryWithAuth: BaseQueryFn<ApiArgs, unknown, ApiError> = async (args, 
       return { error: { ...error, message } };
     }
     case 503:
+      if (!isAiRequest(args)) return result;
       api.dispatch(toastShown("error", AI_UNAVAILABLE_MESSAGE));
       return { error: { ...error, message: AI_UNAVAILABLE_MESSAGE } };
     default:

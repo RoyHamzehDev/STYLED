@@ -28,4 +28,7 @@ export const env = {
   AI_MODEL: process.env.AI_MODEL || "claude-sonnet-5-5",
   // Optional: AI requests allowed per user per hour (in-memory limiter, see AiRateLimiter)
   AI_RATE_LIMIT_PER_HOUR: Number(process.env.AI_RATE_LIMIT_PER_HOUR) || 20,
+  // Optional: the OAuth client ID of the "Sign in with Google" web client (Google Cloud console →
+  // Clients). Not a secret. Without it the server still starts and POST /api/auth/google answers 503.
+  GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID?.trim() || undefined,
 };

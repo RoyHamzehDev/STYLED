@@ -8,6 +8,7 @@ import { getErrorStatus } from "../api/errors";
 import { AuthCard } from "../components/AuthCard";
 import { FormAlert } from "../components/FormAlert";
 import { FormField } from "../components/FormField";
+import { AuthDivider, GoogleSignInButton } from "../components/GoogleSignInButton";
 import { SubmitButton } from "../components/SubmitButton";
 import { applyFieldErrors, formBannerMessage } from "../utils/formErrors";
 
@@ -57,6 +58,10 @@ export function RegisterPage() {
         </>
       }
     >
+      {/* Signing up with Google creates the account and logs in at once (POST /api/auth/google) */}
+      <GoogleSignInButton context="signup" />
+      <AuthDivider />
+
       {errorMessage && <FormAlert message={errorMessage} />}
 
       <form onSubmit={onSubmit} noValidate className="space-y-5">

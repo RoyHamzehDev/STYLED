@@ -60,7 +60,9 @@ model User {
   id              Int      @id @default(autoincrement())
   name            String
   email           String   @unique
-  passwordHash    String
+  passwordHash    String? // null = account that only signs in with Google
+  googleId        String?  @unique // Google's "sub": the stable id of the Google account
+  avatarUrl       String? // Google profile picture
   preferredStyles Style[]
   favoriteColors  Color[]
   createdAt       DateTime @default(now())

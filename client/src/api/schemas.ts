@@ -18,6 +18,10 @@ export const UserSchema = z.object({
   email: z.string(),
   preferredStyles: z.array(z.enum(STYLES)),
   favoriteColors: z.array(z.enum(COLORS)),
+  /** Google profile picture, or null */
+  avatarUrl: z.string().nullable(),
+  /** A Google account is linked ("Signed in with Google") */
+  googleLinked: z.boolean(),
   createdAt: isoDate,
 });
 

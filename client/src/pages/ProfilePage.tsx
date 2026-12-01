@@ -1,19 +1,10 @@
-import { LogOut } from "lucide-react";
+import { BadgeCheck, LogOut } from "lucide-react";
+import { UserAvatar } from "../components/UserAvatar";
 import { ProfileForm } from "../components/ProfileForm";
 import { ProfileStats } from "../components/ProfileStats";
 import { useLogout } from "../hooks/useLogout";
 import { selectUser } from "../store/authSlice";
 import { useAppSelector } from "../store/hooks";
-
-// "Jane Doe" -> "JD", "Jane" -> "J". Shown in the avatar circle.
-function getInitials(name: string): string {
-  return name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => word.charAt(0).toUpperCase())
-    .join("");
-}
 
 export function ProfilePage() {
   // ProtectedRoute only renders this page once the user is loaded, so user is set here.
@@ -24,15 +15,17 @@ export function ProfilePage() {
   return (
     <div className="mx-auto max-w-5xl">
       <div className="mb-6 flex items-center gap-4 md:mb-8 md:gap-5">
-        <span
-          aria-hidden="true"
-          className="flex size-16 shrink-0 items-center justify-center rounded-full bg-accent font-display text-2xl font-semibold text-on-accent shadow-md md:size-20 md:text-3xl"
-        >
-          {getInitials(user.name)}
-        </span>
+        {/* Google profile picture when there is one, otherwise the initials */}
+        <UserAvatar user={user} className="size-16 text-2xl shadow-md md:size-20 md:text-3xl" />
         <div className="min-w-0">
           <p className="text-xs font-medium tracking-[0.2em] text-accent-strong uppercase">Profile</p>
           <h1 className="mt-1 truncate text-3xl font-semibold md:text-4xl">{user.name}</h1>
+          {user.googleLinked && (
+            <p className="mt-2 inline-flex items-center gap-2 rounded-full border border-border bg-background px-3 py-1 text-xs font-medium text-ink-muted">
+              <BadgeCheck className="size-3.5 text-accent-strong" strokeWidth={1.75} aria-hidden="true" />
+              Signed in with Google
+            </p>
+          )}
         </div>
       </div>
 
