@@ -133,7 +133,8 @@ function aiLimitMessage(retryAfter?: number): string {
  * Central error handling: every request of the app passes here, so these rules hold everywhere
  * without any page having to remember them:
  * - 401 with a token → logout (ProtectedRoute then redirects to /login) and say why
- * - 429 → "Too many AI requests..." (with the Retry-After wait), as a toast and as the error message
+ * - 429 from an AI endpoint → "Too many AI requests..." (with the Retry-After wait), as a toast and as
+ *   the error message (other 429s keep the server's "Too many requests..." message)
  * - 503 from an AI endpoint → "AI features are not available right now" (other 503s, such as
  *   "Google sign-in is not configured", keep the server's message and are shown by their page)
  * - network failure → the offline banner (uiSlice.serverUnreachable) until a request succeeds again
@@ -163,6 +164,8 @@ const baseQueryWithAuth: BaseQueryFn<ApiArgs, unknown, ApiError> = async (args, 
       }
       return result;
     case 429: {
+      // Non-AI 429 (the server's general rate limit, e.g. 5 logins a minute): keep the server's message
+      if (!isAiRequest(args)) return result;
       const message = aiLimitMessage(error.retryAfter);
       api.dispatch(toastShown("error", message));
       return { error: { ...error, message } };

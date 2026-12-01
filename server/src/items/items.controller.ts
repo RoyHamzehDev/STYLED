@@ -1,5 +1,10 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
+import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from "@nestjs/swagger";
 import {
+  CATEGORIES,
+  COLORS,
+  SEASONS,
+  STYLES,
   CreateItemSchema,
   ItemFiltersSchema,
   UpdateItemSchema,
@@ -11,9 +16,12 @@ import { JwtAuthGuard } from "../auth/jwt-auth.guard.js";
 import { UserId } from "../auth/user-id.decorator.js";
 import { ParseIdPipe } from "../common/pipes/parse-id.pipe.js";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js";
+import { ApiErrors, ApiIdParam, ApiZodBody } from "../common/swagger.js";
 import { ItemsService } from "./items.service.js";
 
 // Every route in this controller requires a logged-in user
+@ApiTags("Items")
+@ApiBearerAuth()
 @Controller("api/items")
 @UseGuards(JwtAuthGuard)
 export class ItemsController {
@@ -21,6 +29,10 @@ export class ItemsController {
 
   // CREATE: POST /api/items
   @Post()
+  @ApiOperation({ summary: "Add a clothing item (no imageUrl = item without a photo)" })
+  @ApiZodBody(CreateItemSchema)
+  @ApiResponse({ status: 201, description: "{ item }" })
+  @ApiErrors(400, 401)
   async create(
     @UserId() userId: number,
     @Body(new ZodValidationPipe(CreateItemSchema)) dto: CreateItemDto
@@ -30,6 +42,14 @@ export class ItemsController {
 
   // READ ALL (with optional filters): GET /api/items?category=TOP&season=WINTER
   @Get()
+  @ApiOperation({ summary: "List my items, with optional filters" })
+  @ApiQuery({ name: "category", required: false, enum: CATEGORIES })
+  @ApiQuery({ name: "style", required: false, enum: STYLES })
+  @ApiQuery({ name: "color", required: false, enum: COLORS })
+  @ApiQuery({ name: "season", required: false, enum: SEASONS })
+  @ApiQuery({ name: "search", required: false, type: String, description: "Part of the name" })
+  @ApiResponse({ status: 200, description: "{ items }" })
+  @ApiErrors(400, 401)
   async findAll(
     @UserId() userId: number,
     @Query(new ZodValidationPipe(ItemFiltersSchema)) filters: ItemFilters
@@ -39,6 +59,10 @@ export class ItemsController {
 
   // READ ONE: GET /api/items/:id (guarded by the controller-level JwtAuthGuard)
   @Get(":id")
+  @ApiOperation({ summary: "One of my items" })
+  @ApiIdParam("item")
+  @ApiResponse({ status: 200, description: "{ item }" })
+  @ApiErrors(400, 401, 404)
   async findOne(@UserId() userId: number, @Param("id", new ParseIdPipe("item")) id: number) {
     return { item: await this.items.findOne(userId, id) };
   }
@@ -47,6 +71,11 @@ export class ItemsController {
   // Parameter order matters: Nest runs the parameter pipes from the LAST parameter to the first,
   // so the id is declared after the body to be checked first (bad id + bad body → "Invalid item id", like Express)
   @Patch(":id")
+  @ApiOperation({ summary: "Update an item (send imageUrl to add a photo later)" })
+  @ApiIdParam("item")
+  @ApiZodBody(UpdateItemSchema)
+  @ApiResponse({ status: 200, description: "{ item }" })
+  @ApiErrors(400, 401, 404)
   async update(
     @Body(new ZodValidationPipe(UpdateItemSchema)) dto: UpdateItemDto,
     @Param("id", new ParseIdPipe("item")) id: number,
@@ -58,6 +87,10 @@ export class ItemsController {
   // DELETE: DELETE /api/items/:id → 204 with an empty body
   @Delete(":id")
   @HttpCode(204)
+  @ApiOperation({ summary: "Delete an item" })
+  @ApiIdParam("item")
+  @ApiResponse({ status: 204, description: "Deleted" })
+  @ApiErrors(400, 401, 404)
   async remove(@UserId() userId: number, @Param("id", new ParseIdPipe("item")) id: number) {
     await this.items.remove(userId, id);
   }

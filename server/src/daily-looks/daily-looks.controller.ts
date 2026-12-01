@@ -1,4 +1,6 @@
 import { Body, Controller, HttpCode, Post, UploadedFile, UseFilters, UseGuards, UseInterceptors } from "@nestjs/common";
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
+import { ApiErrors, ApiImageUpload } from "../common/swagger.js";
 import { CreateDailyLookSchema, type CreateDailyLookDto } from "@styled/shared";
 import { AiConfiguredGuard, AiRateLimitGuard } from "../ai/ai-rate-limit.js";
 import { OutfitAnalysisService } from "../ai/outfit-analysis.service.js";
@@ -10,6 +12,8 @@ import { UploadSizeFilter } from "../uploads/upload-size.filter.js";
 import { DailyLooksService } from "./daily-looks.service.js";
 
 // REST, because both endpoints receive a file (multipart). Reading, editing and deleting looks is GraphQL.
+@ApiTags("Daily Looks")
+@ApiBearerAuth()
 @Controller("api/ai/daily-look")
 @UseGuards(JwtAuthGuard)
 export class DailyLooksController {
@@ -20,6 +24,10 @@ export class DailyLooksController {
 
   // POST /api/ai/daily-look/analyze (multipart "photo") → 200 { matches, unmatched }. Stores nothing.
   @Post("analyze")
+  @ApiOperation({ summary: "AI: find my items in a selfie (nothing saved)" })
+  @ApiImageUpload("photo")
+  @ApiResponse({ status: 200, description: "{ matches, unmatched }" })
+  @ApiErrors(400, 401, 429, 503)
   @HttpCode(200)
   @UseGuards(AiConfiguredGuard, AiRateLimitGuard)
   @UseInterceptors(imageUpload("photo"))
@@ -37,6 +45,20 @@ export class DailyLooksController {
   // POST /api/ai/daily-look (multipart "photo" + itemIds, confidences?, newItems?, caption?, wornOn?) → 201 { look }
   // No AI call here (the user already confirmed the items), so no AI guards: it works without a key.
   @Post()
+  @ApiOperation({ summary: "Post today's Daily Look (private selfie + confirmed items; also logs a wear)" })
+  @ApiImageUpload(
+    "photo",
+    {
+      itemIds: { type: "string", description: "JSON array of item ids" },
+      confidences: { type: "string", description: "JSON array, same order as itemIds" },
+      newItems: { type: "string", description: "JSON array of `suggestion` objects" },
+      caption: { type: "string" },
+      wornOn: { type: "string", description: "YYYY-MM-DD, default today" },
+    },
+    ["itemIds"],
+  )
+  @ApiResponse({ status: 201, description: "{ look }" })
+  @ApiErrors(400, 401, 409)
   @UseInterceptors(imageUpload("photo"))
   @UseFilters(UploadSizeFilter)
   async create(
