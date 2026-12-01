@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { text } from "./text.js";
 
 // Argument schemas for the GraphQL API. GraphQL already checks the TYPES (Int, String, Boolean);
 // these check the RULES (positive ids, real dates, length limits) and normalise values (trim).
@@ -33,8 +34,7 @@ export const SetFavoriteSchema = z.object({
 export const LogWearSchema = z.object({
   outfitId: Id,
   wornOn: IsoDate.nullish(),
-  note: z
-    .string()
+  note: text()
     .trim()
     .max(200, "Note must be at most 200 characters")
     .nullish()

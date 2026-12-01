@@ -1298,8 +1298,17 @@ to its earlier counts.
 - **One weak match.** On the flat-lay, a photo-less "Light striped shirt" (known only by its name and colours)
   was matched to a different striped top, with confidence **0.45**. Text-only candidates are weaker evidence by
   nature. The UI should pre-tick only matches of 0.6 or more (`ai-examples.md`, section 8).
-- **NUL characters give a 500.** A NUL character in any text field gives a 500, not a 400. This was already
-  true for `POST /api/items` before this step. A one-line Zod rule in the shared schemas would turn it into a 400.
+- **NUL characters gave a 500 (now fixed).** PostgreSQL text can't contain a NUL character (`\u0000`), so
+  such input crashed the query with a 500. This was already true for `POST /api/items` before this step.
+  - **Fix:** `shared/src/schemas/text.ts` adds `text()`, `email()` and `url()`, which reject NUL with
+    400 "Invalid characters". Every text field that reaches the database now uses them, in REST and GraphQL
+    (auth, items, the search filter, outfits, wear notes, Daily Look captions and `newItems`).
+  - **Why `url()` too:** `z.url()` on its own accepts a NUL character.
+  - **Tested:** 20 NUL inputs, all rejected with 400 or GraphQL `BAD_USER_INPUT`, plus 4 checks that valid
+    input still works.
+  - **The test above still covers the rollback:** the transaction-failure test used this bug to fail inside the
+    transaction. That rollback-and-cleanup path was verified before the fix, and it stays the same for any
+    other database error.
 
 ### 25.2 Real costs (Claude Sonnet 5.5)
 | Call | Cost |

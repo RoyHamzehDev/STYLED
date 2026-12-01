@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { checkPieces, ItemIdsField, jsonField, NewItemsField } from "./new-item.js";
+import { text } from "./text.js";
 import { IsoDate } from "./wear.js";
 
-const Caption = z
-  .string()
+const Caption = text()
   .trim()
   .max(300, "Caption must be at most 300 characters")
   .nullish()

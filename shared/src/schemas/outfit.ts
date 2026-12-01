@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SEASONS } from "./clothing.js";
+import { text } from "./text.js";
 import { checkPieces, ItemIdsField, NewItemsField } from "./new-item.js";
 
 const ItemIdsSchema = z
@@ -9,8 +10,8 @@ const ItemIdsSchema = z
   .transform((ids) => [...new Set(ids)]);
 
 export const CreateOutfitSchema = z.object({
-  name: z.string().trim().min(1, "Name is required").max(60),
-  occasion: z.string().trim().max(60).optional(),
+  name: text().trim().min(1, "Name is required").max(60),
+  occasion: text().trim().max(60).optional(),
   itemIds: ItemIdsSchema,
 });
 
@@ -27,8 +28,8 @@ export const CreateOutfitFromPhotoSchema = z
   .superRefine(checkPieces);
 
 export const UpdateOutfitSchema = z.object({
-  name: z.string().trim().min(1, "Name is required").max(60).optional(),
-  occasion: z.string().trim().max(60).nullable().optional(),
+  name: text().trim().min(1, "Name is required").max(60).optional(),
+  occasion: text().trim().max(60).nullable().optional(),
   itemIds: ItemIdsSchema.optional(),
   isFavorite: z.boolean().optional(),
 });

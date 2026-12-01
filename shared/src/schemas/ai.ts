@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CATEGORIES, COLORS, SEASONS, STYLES } from "./clothing.js";
+import { url } from "./text.js";
 
 // ---------------------------------------------------------------------------------------------
 // Two kinds of schemas live here:
@@ -32,19 +33,19 @@ const Confidence = z
   .catch(0)
   .transform((value) => Math.min(1, Math.max(0, value)));
 
-/** A trimmed string cut to `max` characters; missing becomes "". */
+/** A trimmed string cut to `max` characters, without NUL characters; missing becomes "". */
 function text(max: number) {
   return z
     .string()
     .catch("")
-    .transform((value) => value.trim().slice(0, max));
+    .transform((value) => value.replace(/\u0000/g, "").trim().slice(0, max));
 }
 
 // ============================ Feature 1: auto-tagging ============================
 
 // POST /api/ai/tag-item
 export const TagItemRequestSchema = z.object({
-  imageUrl: z.url("Invalid image URL"),
+  imageUrl: url("Invalid image URL"),
 });
 
 // What Claude must answer (structured output)

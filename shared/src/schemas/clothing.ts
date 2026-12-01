@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { text, url } from "./text.js";
 
 // Must match the enums in server/prisma/schema.prisma
 export const CATEGORIES = ["TOP", "BOTTOM", "DRESS", "OUTERWEAR", "FOOTWEAR", "ACCESSORIES", "OTHER"] as const;
@@ -7,14 +8,14 @@ export const COLORS = ["RED", "BLUE", "GREEN", "YELLOW", "ORANGE", "PURPLE", "PI
 export const SEASONS = ["SPRING", "SUMMER", "FALL", "WINTER"] as const;
 
 export const CreateItemSchema = z.object({
-  name: z.string().trim().min(1, "Name is required").max(60),
+  name: text().trim().min(1, "Name is required").max(60),
   category: z.enum(CATEGORIES),
   styles: z.array(z.enum(STYLES)),
   colors: z.array(z.enum(COLORS)).min(1, "Pick at least one color"),
   seasons: z.array(z.enum(SEASONS)),
   // Optional: an item can be created without a photo (stored as null = "needs photo") and get one
   // later through PATCH /api/items/:id { imageUrl }
-  imageUrl: z.url("Invalid image URL").optional(),
+  imageUrl: url("Invalid image URL").optional(),
 });
 
 export const UpdateItemSchema = CreateItemSchema.partial(); //.partial() makes all fields optional for updates
@@ -24,7 +25,7 @@ export const ItemFiltersSchema = z.object({
   style: z.enum(STYLES).optional(),
   color: z.enum(COLORS).optional(),
   season: z.enum(SEASONS).optional(),
-  search: z.string().trim().min(1).max(60).optional(),
+  search: text().trim().min(1).max(60).optional(),
 });
 
 export type ItemFilters = z.infer<typeof ItemFiltersSchema>;

@@ -278,6 +278,7 @@ query { wardrobeStats { totalItems itemsWithoutPhoto } outfits { name coverImage
 | Second look the same day | 409 | `{ "message": "You already posted a look today" }` (or `"... for that day"` for another date) |
 | `wornOn` more than 1 day ahead | 400 | `{ "message": "The wear date cannot be in the future" }` |
 | Invalid fields | 400 | `{ "errors": [{ "field": "itemIds", "message": "..." }] }` |
+| A NUL character (`\u0000`) in any text field (caption, name, `newItems`...) | 400 | `{ "errors": [{ "field": "caption", "message": "Invalid characters" }] }` |
 
 ---
 

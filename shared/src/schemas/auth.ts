@@ -1,25 +1,25 @@
 import { z } from "zod";
 import { STYLES, COLORS } from "./clothing.js";
+import { email, text } from "./text.js";
 
 export const RegisterSchema = z.object({
-  name: z.string().trim().min(1, "Name is required").max(50),
-  email: z.email("Invalid email").toLowerCase(),
-  password: z
-    .string()
+  name: text().trim().min(1, "Name is required").max(50),
+  email: email("Invalid email"),
+  password: text()
     .min(8, "Password must be at least 8 characters")
     .max(72, "Password must be at most 72 characters"),
 });
 
 export const LoginSchema = z.object({
-  email: z.email("Invalid email").toLowerCase(),
-  password: z.string().min(1, "Password is required"),
+  email: email("Invalid email"),
+  password: text().min(1, "Password is required"),
 });
 
 export type RegisterDto = z.infer<typeof RegisterSchema>; //hover over RegisterDto to see the type definition
 export type LoginDto = z.infer<typeof LoginSchema>;
 
 export const UpdateProfileSchema = z.object({
-  name: z.string().trim().min(1, "Name is required").max(50).optional(),
+  name: text().trim().min(1, "Name is required").max(50).optional(),
   preferredStyles: z
     .array(z.enum(STYLES))
     .transform((styles) => [...new Set(styles)])
