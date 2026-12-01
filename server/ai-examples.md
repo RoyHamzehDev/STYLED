@@ -235,14 +235,21 @@ Errors follow the usual format: another user's look → `NOT_FOUND` "Daily Look 
 The server logs every call with its real token usage and cost:
 `[AI] tag-item#1: claude-sonnet-5-5 in=1420 out=180 ≈ $0.0046`.
 
-The figures below are **estimates** (Claude Sonnet 5.5, $2 / $10 per million input/output tokens). An image
-costs about width × height / 750 tokens.
+### Measured (real test run, 1 Dec 2026, Claude Sonnet 5.5 at $2 / $10 per million input/output tokens)
 
-| Call | Input | Output | Estimated cost |
+| Call | Input tokens | Output tokens | Cost |
 |---|---|---|---|
-| tag-item (photo resized to 1024 px, low effort) | ~1.0–1.7k tokens | ~0.1–0.4k | **~$0.004–0.007** (twice that if it retries) |
-| analyze step (a): garments (selfie up to 1568 px, low effort) | ~1.8k | ~0.2–0.6k | ~$0.004–0.01 |
-| analyze step (b): matching (selfie + up to 20 thumbnails of 320 px, medium effort) | ~4–5k | ~0.5–1.5k | ~$0.015–0.025 |
-| **one Daily Look analysis (a + b)** | | | **~$0.02–0.035** |
+| tag-item (one clothing photo) | 1,386 | 101 | **$0.0038** |
+| Daily Look analysis, step (a): garments | 1,136 | 212 | $0.0044 |
+| Daily Look analysis, step (b): matching against 6 wardrobe items | 1,340 | 134 | $0.0040 |
+| **one Daily Look analysis (a + b, 2 calls)** | | | **$0.0084** |
+| "no person" check (step (a) only, the request stops there) | 1,106 | 19 | $0.0024 |
 
-With the default limit (20 AI requests per user per hour), one user can spend at most about $0.70 per hour.
+The test photos were small (about 400 px), and real phone selfies are larger, so they cost more. An image
+costs about width × height / 750 input tokens:
+- A selfie is resized to at most 1568 px, which is about 2,500 tokens, and it is sent in both steps.
+- Step (b) adds up to 20 wardrobe thumbnails of 320 px, about 140 tokens each.
+- With real selfies and a full wardrobe, expect roughly **$0.015–0.03 per Daily Look analysis** and about
+  $0.005 per tag-item call. Tag-item costs twice that if it has to retry.
+
+With the default limit (20 AI requests per user per hour), one user can spend at most about $0.60 per hour.
