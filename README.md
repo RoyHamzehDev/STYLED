@@ -4,7 +4,7 @@ STYLED is a smart wardrobe web app that helps you know what you own, wear more o
 
 It is a full-stack rebuild of **Styld**, an Android app I originally built for a previous university project, redesigned for the web with React, TypeScript and NestJS for **CSIS 279: Advances in Computer Science** at the University of Balamand.
 
-**Live demo:** [https://styled-client.onrender.com](https://styled-web.onrender.com)
+**Live demo:** [https://styled-web.onrender.com](https://styled-web.onrender.com)
 
 > The demo runs on free hosting, so the server sleeps when idle. The first request may take up to a minute to wake it up.
 
