@@ -1,6 +1,16 @@
-import { Link, NavLink, Outlet } from "react-router";
-import { BookHeart, LogOut, Shirt, Sparkles, UserRound } from "lucide-react";
-import { useAuth } from "../hooks/useAuth";
+import { Suspense } from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router";
+import { BookHeart, Camera, ChartColumn, Images, LogOut, Shirt, Sparkles, UserRound } from "lucide-react";
+import { useLogout } from "../hooks/useLogout";
+import { DevCrash } from "./DevCrash";
+import { ErrorBoundary } from "./ErrorBoundary";
+import { LoadingState } from "./LoadingState";
+import { OfflineBanner } from "./OfflineBanner";
+import { RouteErrorFallback } from "./RouteErrorFallback";
+import { Toaster } from "./Toaster";
+import { selectUser } from "../store/authSlice";
+import { selectDraftCount } from "../store/builderSlice";
+import { useAppSelector } from "../store/hooks";
 
 // `end: true` = active only on that exact URL. /outfits needs it so it isn't
 // also highlighted on /outfits/new; /wardrobe stays active on /wardrobe/new.
@@ -8,11 +18,18 @@ const NAV_LINKS = [
   { to: "/wardrobe", label: "Wardrobe", end: false, icon: Shirt },
   { to: "/outfits/new", label: "Create Outfit", end: true, icon: Sparkles },
   { to: "/outfits", label: "Saved Outfits", end: true, icon: BookHeart },
+  { to: "/looks/new", label: "Daily Look", end: true, icon: Camera },
+  { to: "/looks", label: "My Looks", end: true, icon: Images },
+  { to: "/insights", label: "Insights", end: true, icon: ChartColumn },
   { to: "/profile", label: "Profile", end: true, icon: UserRound },
 ];
 
 export function Layout() {
-  const { user, logout } = useAuth();
+  const user = useAppSelector(selectUser);
+  // The outfit builder's cart: shown as a badge on "Create Outfit"
+  const draftCount = useAppSelector(selectDraftCount);
+  const logout = useLogout();
+  const { pathname } = useLocation();
 
   return (
     <div className="min-h-dvh bg-background">
@@ -55,6 +72,12 @@ export function Layout() {
                 >
                   <Icon className="size-4" strokeWidth={1.75} aria-hidden="true" />
                   {label}
+                  {to === "/outfits/new" && draftCount > 0 && (
+                    <span className="flex min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-semibold text-on-accent tabular-nums">
+                      {draftCount}
+                      <span className="sr-only">{draftCount === 1 ? " item selected" : " items selected"}</span>
+                    </span>
+                  )}
                 </NavLink>
               ))}
             </nav>
@@ -71,9 +94,22 @@ export function Layout() {
         </header>
       )}
 
+      <OfflineBanner />
+      {/* ?crash= test switch: development builds only (the whole branch is removed from production builds) */}
+      {import.meta.env.DEV && <DevCrash where="layout" />}
+
       <main id="main" className="mx-auto max-w-6xl px-4 py-6 sm:px-6 md:py-10 lg:px-8">
-        <Outlet />
+        {/* One error boundary per route: key={pathname} gives every page its own boundary, so a
+            crash only replaces that page (the nav keeps working) and navigating away recovers. */}
+        <ErrorBoundary key={pathname} name={`route ${pathname}`} fallback={(props) => <RouteErrorFallback {...props} />}>
+          {import.meta.env.DEV && <DevCrash where="page" />}
+          <Suspense fallback={<LoadingState />}>
+            <Outlet />
+          </Suspense>
+        </ErrorBoundary>
       </main>
+
+      <Toaster />
     </div>
   );
 }

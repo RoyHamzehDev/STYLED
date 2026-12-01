@@ -1,7 +1,9 @@
 import { LogOut } from "lucide-react";
 import { ProfileForm } from "../components/ProfileForm";
 import { ProfileStats } from "../components/ProfileStats";
-import { useAuth } from "../hooks/useAuth";
+import { useLogout } from "../hooks/useLogout";
+import { selectUser } from "../store/authSlice";
+import { useAppSelector } from "../store/hooks";
 
 // "Jane Doe" -> "JD", "Jane" -> "J". Shown in the avatar circle.
 function getInitials(name: string): string {
@@ -15,7 +17,8 @@ function getInitials(name: string): string {
 
 export function ProfilePage() {
   // ProtectedRoute only renders this page once the user is loaded, so user is set here.
-  const { user, logout } = useAuth();
+  const user = useAppSelector(selectUser);
+  const logout = useLogout();
   if (!user) return null;
 
   return (

@@ -1,48 +1,45 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation } from "@tanstack/react-query";
-import { Link, useNavigate } from "react-router";
+import { useState } from "react";
+import { Link } from "react-router";
 import { RegisterSchema, type RegisterDto } from "@styled/shared";
-import { register as registerRequest } from "../api/auth";
-import { ApiError } from "../api/client";
+import { useLoginMutation, useRegisterMutation } from "../api/authApi";
+import { getErrorStatus } from "../api/errors";
 import { AuthCard } from "../components/AuthCard";
 import { FormAlert } from "../components/FormAlert";
 import { FormField } from "../components/FormField";
 import { SubmitButton } from "../components/SubmitButton";
-import { useAuth } from "../hooks/useAuth";
+import { applyFieldErrors, formBannerMessage } from "../utils/formErrors";
 
 const FORM_FIELDS = ["name", "email", "password"] as const;
 
 export function RegisterPage() {
-  const { login } = useAuth();
-  const navigate = useNavigate();
-
   const {
     register,
     handleSubmit,
     setError,
-    formState: { errors },
+    formState: { errors, isSubmitting },
   } = useForm({ resolver: zodResolver(RegisterSchema) });
 
-  const registerMutation = useMutation({
-    // Register, then log in with the same credentials so the user lands logged in.
-    mutationFn: async (dto: RegisterDto) => {
-      await registerRequest(dto);
-      await login({ email: dto.email, password: dto.password });
-    },
-    onSuccess: () => navigate("/", { replace: true }),
-    onError: (error) => {
+  const [registerUser] = useRegisterMutation();
+  const [login] = useLoginMutation();
+  const [requestError, setRequestError] = useState<unknown>(null);
+
+  // Register, then log in with the same credentials so the user lands logged in
+  // (GuestRoute then redirects home as soon as the token is stored).
+  const onSubmit = handleSubmit(async (dto: RegisterDto) => {
+    setRequestError(null);
+    try {
+      await registerUser(dto).unwrap();
+      await login({ email: dto.email, password: dto.password }).unwrap();
+    } catch (error) {
+      setRequestError(error);
       // Server-side validation errors: show each one under its matching input.
-      if (error instanceof ApiError && error.status === 400) {
-        for (const { field, message } of error.body.errors ?? []) {
-          const name = FORM_FIELDS.find((f) => f === field);
-          if (name) setError(name, { message });
-        }
-      }
-    },
+      applyFieldErrors(error, setError, FORM_FIELDS);
+    }
   });
 
-  const errorMessage = getBannerMessage(registerMutation.error);
+  const errorMessage = getBannerMessage(requestError);
 
   return (
     <AuthCard
@@ -62,7 +59,7 @@ export function RegisterPage() {
     >
       {errorMessage && <FormAlert message={errorMessage} />}
 
-      <form onSubmit={handleSubmit((dto) => registerMutation.mutate(dto))} noValidate className="space-y-5">
+      <form onSubmit={onSubmit} noValidate className="space-y-5">
         <FormField label="Name" autoComplete="name" registration={register("name")} error={errors.name?.message} />
         <FormField
           label="Email"
@@ -78,7 +75,7 @@ export function RegisterPage() {
           registration={register("password")}
           error={errors.password?.message}
         />
-        <SubmitButton isLoading={registerMutation.isPending} loadingLabel="Creating account...">
+        <SubmitButton isLoading={isSubmitting} loadingLabel="Creating account...">
           Sign up
         </SubmitButton>
       </form>
@@ -87,11 +84,7 @@ export function RegisterPage() {
 }
 
 // Message for the banner above the form. 400s with field errors are shown under the inputs instead.
-function getBannerMessage(error: Error | null): string | undefined {
-  if (!error) return undefined;
-  if (error instanceof ApiError) {
-    if (error.status === 409) return "This email is already registered";
-    if (error.status === 400 && error.body.errors?.length) return undefined;
-  }
-  return error.message;
+function getBannerMessage(error: unknown): string | undefined {
+  if (getErrorStatus(error) === 409) return "This email is already registered";
+  return formBannerMessage(error, FORM_FIELDS);
 }

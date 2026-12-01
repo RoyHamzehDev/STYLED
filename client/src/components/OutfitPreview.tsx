@@ -1,6 +1,7 @@
 import { Layers, X } from "lucide-react";
 import type { ClothingItem } from "../api/types";
 import { formatEnum } from "../utils/format";
+import { ItemImage } from "./ItemImage";
 
 type OutfitPreviewProps = {
   items: ClothingItem[]; // already in head-to-toe order
@@ -24,11 +25,9 @@ export function OutfitPreview({ items, onRemove }: OutfitPreviewProps) {
     <ul className="space-y-2">
       {items.map((item) => (
         <li key={item.id} className="flex items-center gap-3 rounded-card border border-border bg-surface p-2 pr-1.5">
-          <img
-            src={item.imageUrl}
-            alt=""
-            className="size-16 shrink-0 rounded-control bg-background object-contain p-1.5 ring-1 ring-border"
-          />
+          <div className="size-16 shrink-0 overflow-hidden rounded-control bg-background ring-1 ring-border">
+            <ItemImage src={item.imageUrl} alt="" compact className="size-full object-contain p-1.5" />
+          </div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">{item.name}</p>
             <p className="mt-0.5 text-xs tracking-wider text-ink-muted uppercase">{formatEnum(item.category)}</p>

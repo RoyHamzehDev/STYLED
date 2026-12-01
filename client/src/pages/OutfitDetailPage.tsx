@@ -1,18 +1,21 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { ArrowLeft, CalendarDays, Layers, Pencil, Shirt, Tag, Trash2 } from "lucide-react";
-import { ApiError } from "../api/client";
+import { ArrowLeft, CalendarDays, Camera, Layers, Pencil, Shirt, Tag, Trash2 } from "lucide-react";
+import { SIGNED_URL_POLLING } from "../api/baseApi";
+import { getErrorMessage, getErrorStatus } from "../api/errors";
+import { useDeleteOutfitMutation, useGetOutfitQuery, useToggleFavoriteMutation } from "../api/outfitsApi";
 import type { Outfit } from "../api/types";
 import { ColorDots } from "../components/ColorDots";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { FavoriteButton } from "../components/FavoriteButton";
-import { FormAlert } from "../components/FormAlert";
+import { ItemImage } from "../components/ItemImage";
 import { LoadingState } from "../components/LoadingState";
 import { NotFoundMessage } from "../components/NotFoundMessage";
+import { OutfitCover } from "../components/OutfitCover";
 import { OutfitInfoForm } from "../components/OutfitInfoForm";
-import { useDeleteOutfit, useOutfit, useToggleFavorite } from "../hooks/useOutfits";
+import { WearHistory } from "../components/WearHistory";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY } from "../utils/buttons";
 import { parseId } from "../utils/parseId";
 import { formatDate, formatEnum } from "../utils/format";
@@ -38,32 +41,35 @@ export function OutfitDetailPage() {
 }
 
 function OutfitDetail({ id }: { id: number }) {
-  const outfitQuery = useOutfit(id);
+  // Polling keeps the signed cover link fresh (see SIGNED_URL_POLLING)
+  const outfitQuery = useGetOutfitQuery(id, SIGNED_URL_POLLING);
 
-  if (outfitQuery.isPending) return <LoadingState message="Loading outfit..." />;
-  if (outfitQuery.isError) {
+  if (outfitQuery.isLoading) return <LoadingState message="Loading outfit..." />;
+  if (outfitQuery.isError || !outfitQuery.data) {
     // 404 = doesn't exist or isn't ours. Only a 401 logs out; this just shows a message.
-    if (outfitQuery.error instanceof ApiError && outfitQuery.error.status === 404) return notFound;
-    return <ErrorState message={outfitQuery.error.message} onRetry={() => outfitQuery.refetch()} />;
+    if (getErrorStatus(outfitQuery.error) === 404) return notFound;
+    return <ErrorState message={getErrorMessage(outfitQuery.error)} onRetry={() => void outfitQuery.refetch()} />;
   }
   return <OutfitContent outfit={outfitQuery.data} />;
 }
 
 function OutfitContent({ outfit }: { outfit: Outfit }) {
   const navigate = useNavigate();
-  const toggleFavorite = useToggleFavorite();
-  const deleteMutation = useDeleteOutfit();
+  // A failure undoes the optimistic heart and shows a toast (store/toastListeners.ts)
+  const [toggleFavorite] = useToggleFavoriteMutation();
+  const [deleteOutfit, deleteResult] = useDeleteOutfitMutation();
   const [isEditingInfo, setIsEditingInfo] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
 
   const confirmDelete = () => {
-    deleteMutation.mutate(outfit.id, { onSuccess: () => navigate("/outfits", { replace: true }) });
+    deleteOutfit(outfit.id)
+      .unwrap()
+      .then(() => navigate("/outfits", { replace: true }))
+      .catch(() => {}); // the error is shown in the dialog
   };
 
   return (
     <div className="mt-2 space-y-6 md:space-y-8">
-      {toggleFavorite.isError && <FormAlert message="Couldn't update the favorite. Please try again." />}
-
       <section className="rounded-panel border border-border bg-background p-5 shadow-md sm:p-8">
         {isEditingInfo ? (
           <OutfitInfoForm outfit={outfit} onDone={() => setIsEditingInfo(false)} />
@@ -90,7 +96,7 @@ function OutfitContent({ outfit }: { outfit: Outfit }) {
             </div>
             <FavoriteButton
               isFavorite={outfit.isFavorite}
-              onToggle={() => toggleFavorite.mutate({ id: outfit.id, isFavorite: !outfit.isFavorite })}
+              onToggle={() => void toggleFavorite({ id: outfit.id, isFavorite: !outfit.isFavorite })}
               name={outfit.name}
               className="shrink-0"
             />
@@ -111,7 +117,7 @@ function OutfitContent({ outfit }: { outfit: Outfit }) {
             <button
               type="button"
               onClick={() => {
-                deleteMutation.reset();
+                deleteResult.reset();
                 setIsDeleteOpen(true);
               }}
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-control border border-danger/40 px-5 text-sm font-medium text-danger transition-colors duration-200 hover:border-danger hover:bg-danger-soft disabled:cursor-not-allowed disabled:opacity-50 sm:ml-auto"
@@ -122,6 +128,12 @@ function OutfitContent({ outfit }: { outfit: Outfit }) {
           </div>
         )}
       </section>
+
+      {/* Cover photo and "I wore this today" + history, side by side on larger screens */}
+      <div className="grid gap-6 md:grid-cols-2 md:gap-8">
+        <OutfitCover outfit={outfit} />
+        <WearHistory outfitId={outfit.id} />
+      </div>
 
       {outfit.items.length === 0 ? (
         // Can happen if every item in the outfit was deleted from the wardrobe.
@@ -140,8 +152,18 @@ function OutfitContent({ outfit }: { outfit: Outfit }) {
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-5">
           {outfit.items.map((item) => (
             <li key={item.id} className="overflow-hidden rounded-card border border-border bg-background shadow-md">
-              <div className="aspect-square bg-surface">
-                <img src={item.imageUrl} alt={item.name} loading="lazy" className="size-full object-contain p-4" />
+              <div className="relative aspect-square bg-surface">
+                <ItemImage src={item.imageUrl} alt={item.name} className="size-full object-contain p-4" />
+                {!item.imageUrl && (
+                  <Link
+                    to={`/wardrobe/${item.id}/edit`}
+                    aria-label={`Add a photo of ${item.name}`}
+                    className="absolute bottom-2 left-2 inline-flex min-h-9 items-center gap-1.5 rounded-full bg-background px-3 text-xs font-medium text-accent-strong shadow-sm ring-1 ring-border transition-colors duration-200 hover:bg-accent-soft"
+                  >
+                    <Camera className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                    Needs photo · Add
+                  </Link>
+                )}
               </div>
               <div className="space-y-2 border-t border-border p-3 md:p-4">
                 <p className="truncate text-sm font-medium md:text-base">{item.name}</p>
@@ -160,8 +182,8 @@ function OutfitContent({ outfit }: { outfit: Outfit }) {
         title="Delete outfit?"
         message={`"${outfit.name}" will be deleted. The clothes stay in your wardrobe.`}
         confirmLabel="Delete"
-        isLoading={deleteMutation.isPending}
-        errorMessage={deleteMutation.error?.message}
+        isLoading={deleteResult.isLoading}
+        errorMessage={deleteResult.error && getErrorMessage(deleteResult.error)}
         onConfirm={confirmDelete}
         onCancel={() => setIsDeleteOpen(false)}
       />

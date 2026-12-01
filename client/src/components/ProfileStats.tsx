@@ -1,12 +1,12 @@
 import { Link } from "react-router";
 import { ArrowUpRight, BookHeart, Shirt, type LucideIcon } from "lucide-react";
-import { useItems } from "../hooks/useItems";
-import { useOutfits } from "../hooks/useOutfits";
+import { useGetItemsQuery } from "../api/itemsApi";
+import { useGetOutfitsQuery } from "../api/outfitsApi";
 
 // Reuses the cached wardrobe and outfits queries, so this is usually instant.
 export function ProfileStats() {
-  const itemsQuery = useItems();
-  const outfitsQuery = useOutfits();
+  const itemsQuery = useGetItemsQuery({});
+  const outfitsQuery = useGetOutfitsQuery();
 
   return (
     <section className="rounded-panel border border-accent/40 bg-accent-soft p-5 sm:p-6">

@@ -16,7 +16,19 @@ export function OutfitCard({ outfit, onToggleFavorite }: OutfitCardProps) {
     <article className="group relative overflow-hidden rounded-card border border-border bg-background shadow-md transition duration-200 ease-out hover:shadow-lg motion-safe:hover:-translate-y-0.5">
       {/* The article clips its overflow, so the focus outline is drawn inside the edge (-outline-offset-2). */}
       <Link to={`/outfits/${outfit.id}`} className="block rounded-card focus-visible:-outline-offset-2">
-        <OutfitCollage items={outfit.items} />
+        {/* The private cover photo (a signed link) when the outfit has one, otherwise the item collage */}
+        {outfit.coverImageUrl ? (
+          <div className="aspect-square overflow-hidden bg-surface">
+            <img
+              src={outfit.coverImageUrl}
+              alt=""
+              loading="lazy"
+              className="size-full object-cover transition-transform duration-300 ease-out motion-safe:group-hover:scale-[1.03]"
+            />
+          </div>
+        ) : (
+          <OutfitCollage items={outfit.items} />
+        )}
         <div className="border-t border-border p-3 md:p-4">
           <h3 className="truncate text-base font-semibold transition-colors duration-200 group-hover:text-accent-strong md:text-lg" title={outfit.name}>
             {outfit.name}

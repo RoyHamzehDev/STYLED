@@ -9,7 +9,8 @@ import { ItemCard } from "../components/ItemCard";
 import { ItemCardSkeleton } from "../components/ItemCardSkeleton";
 import { WardrobeFilters } from "../components/WardrobeFilters";
 import { useItemFilters } from "../hooks/useItemFilters";
-import { useDeleteItem, useItems } from "../hooks/useItems";
+import { getErrorMessage } from "../api/errors";
+import { useDeleteItemMutation, useGetItemsQuery } from "../api/itemsApi";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY } from "../utils/buttons";
 
 const GRID = "grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-5 lg:grid-cols-4 lg:gap-6";
@@ -18,23 +19,30 @@ const plusIcon = <Plus className="size-4" strokeWidth={2} aria-hidden="true" />;
 
 export function WardrobePage() {
   const { filters, hasFilters, setFilter, clearFilters } = useItemFilters();
-  const itemsQuery = useItems(filters);
-  const deleteMutation = useDeleteItem();
+  // Each filter combination is cached separately; changing a filter fetches the new list
+  const itemsQuery = useGetItemsQuery(filters);
+  const [deleteItem, deleteResult] = useDeleteItemMutation();
   // The item waiting for delete confirmation. null = dialog closed.
   const [itemToDelete, setItemToDelete] = useState<ClothingItem | null>(null);
 
   const items = itemsQuery.data;
+  // While a new filter combination loads, RTK Query keeps the previous result in `data`
+  // (`currentData` is only set for the current filters), so we dim it instead of flashing skeletons.
+  const isShowingPreviousFilters = itemsQuery.data !== undefined && itemsQuery.currentData === undefined;
   // A truly empty wardrobe (not just "nothing matches"): show only the empty state, no filters.
   const isWardrobeEmpty = !hasFilters && items?.length === 0;
 
   const openDeleteDialog = (item: ClothingItem) => {
-    deleteMutation.reset(); // clear an error left over from a previous attempt
+    deleteResult.reset(); // clear an error left over from a previous attempt
     setItemToDelete(item);
   };
 
   const confirmDelete = () => {
     if (!itemToDelete) return;
-    deleteMutation.mutate(itemToDelete.id, { onSuccess: () => setItemToDelete(null) });
+    deleteItem(itemToDelete.id)
+      .unwrap()
+      .then(() => setItemToDelete(null))
+      .catch(() => {}); // the error is shown in the dialog
   };
 
   return (
@@ -62,7 +70,7 @@ export function WardrobePage() {
         <WardrobeFilters filters={filters} hasFilters={hasFilters} onChange={setFilter} onClear={clearFilters} />
       )}
 
-      {itemsQuery.isPending ? (
+      {itemsQuery.isLoading ? (
         <div className={GRID}>
           {Array.from({ length: 8 }, (_, i) => (
             <ItemCardSkeleton key={i} />
@@ -71,8 +79,8 @@ export function WardrobePage() {
       ) : itemsQuery.isError ? (
         <ErrorState
           title="We couldn't load your wardrobe"
-          message={itemsQuery.error.message}
-          onRetry={() => itemsQuery.refetch()}
+          message={getErrorMessage(itemsQuery.error)}
+          onRetry={() => void itemsQuery.refetch()}
         />
       ) : isWardrobeEmpty ? (
         <EmptyState
@@ -86,7 +94,7 @@ export function WardrobePage() {
             </Link>
           }
         />
-      ) : itemsQuery.data.length === 0 ? (
+      ) : !items || items.length === 0 ? (
         <EmptyState
           icon={SearchX}
           title="No items match these filters"
@@ -99,9 +107,8 @@ export function WardrobePage() {
           }
         />
       ) : (
-        // isPlaceholderData = showing the previous results while new filters load.
-        <div className={`${GRID} transition-opacity duration-200 ${itemsQuery.isPlaceholderData ? "opacity-50" : ""}`}>
-          {itemsQuery.data.map((item) => (
+        <div className={`${GRID} transition-opacity duration-200 ${isShowingPreviousFilters ? "opacity-50" : ""}`}>
+          {items.map((item) => (
             <ItemCard key={item.id} item={item} onDelete={openDeleteDialog} />
           ))}
         </div>
@@ -112,8 +119,8 @@ export function WardrobePage() {
         title="Delete item?"
         message={`"${itemToDelete?.name}" will be removed from your wardrobe and from any outfits that use it.`}
         confirmLabel="Delete"
-        isLoading={deleteMutation.isPending}
-        errorMessage={deleteMutation.error?.message}
+        isLoading={deleteResult.isLoading}
+        errorMessage={deleteResult.error && getErrorMessage(deleteResult.error)}
         onConfirm={confirmDelete}
         onCancel={() => setItemToDelete(null)}
       />

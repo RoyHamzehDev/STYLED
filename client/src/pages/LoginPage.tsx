@@ -1,37 +1,40 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate } from "react-router";
+import { Link } from "react-router";
 import { LoginSchema } from "@styled/shared";
-import { ApiError } from "../api/client";
+import { useLoginMutation } from "../api/authApi";
+import { getErrorStatus } from "../api/errors";
 import { AuthCard } from "../components/AuthCard";
 import { FormAlert } from "../components/FormAlert";
 import { FormField } from "../components/FormField";
 import { SubmitButton } from "../components/SubmitButton";
-import { useAuth } from "../hooks/useAuth";
-import { getRedirectPath } from "../utils/redirect";
+import { applyFieldErrors, formBannerMessage } from "../utils/formErrors";
+
+const FORM_FIELDS = ["email", "password"] as const;
 
 export function LoginPage() {
-  const { login } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
-
   // zodResolver runs the shared LoginSchema on submit, so the client validates
   // with exactly the same rules as the server. Form types are inferred from the schema.
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors },
   } = useForm({ resolver: zodResolver(LoginSchema) });
 
-  const loginMutation = useMutation({
-    mutationFn: login,
-    onSuccess: () => navigate(getRedirectPath(location.state), { replace: true }),
-  });
+  // RTK Query mutation hook: [trigger function, result state]. The login endpoint stores the
+  // token and user in authSlice (see authApi); as soon as the token is there, GuestRoute
+  // redirects to where the user was going. So this page navigates nowhere itself.
+  const [login, loginResult] = useLoginMutation();
 
-  const error = loginMutation.error;
-  const errorMessage =
-    error instanceof ApiError && error.status === 401 ? "Invalid email or password" : error?.message;
+  const onSubmit = handleSubmit((dto) =>
+    login(dto)
+      .unwrap()
+      .catch((error: unknown) => applyFieldErrors(error, setError, FORM_FIELDS)),
+  );
+
+  const error = loginResult.error;
+  const errorMessage = getErrorStatus(error) === 401 ? "Invalid email or password" : formBannerMessage(error, FORM_FIELDS);
 
   return (
     <AuthCard
@@ -51,8 +54,8 @@ export function LoginPage() {
     >
       {errorMessage && <FormAlert message={errorMessage} />}
 
-      {/* handleSubmit only calls mutate() when the schema validation passes. */}
-      <form onSubmit={handleSubmit((dto) => loginMutation.mutate(dto))} noValidate className="space-y-5">
+      {/* handleSubmit only calls login() when the schema validation passes. */}
+      <form onSubmit={onSubmit} noValidate className="space-y-5">
         <FormField
           label="Email"
           type="email"
@@ -67,7 +70,7 @@ export function LoginPage() {
           registration={register("password")}
           error={errors.password?.message}
         />
-        <SubmitButton isLoading={loginMutation.isPending} loadingLabel="Logging in...">
+        <SubmitButton isLoading={loginResult.isLoading} loadingLabel="Logging in...">
           Log in
         </SubmitButton>
       </form>

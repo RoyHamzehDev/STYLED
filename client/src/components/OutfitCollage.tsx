@@ -1,5 +1,6 @@
 import { Layers } from "lucide-react";
 import type { ClothingItem } from "../api/types";
+import { ItemImage } from "./ItemImage";
 
 const MAX_TILES = 4;
 
@@ -24,10 +25,10 @@ export function OutfitCollage({ items }: { items: ClothingItem[] }) {
     <div className="grid aspect-square grid-cols-2 grid-rows-2 gap-px bg-border">
       {shown.map((item) => (
         <div key={item.id} className="overflow-hidden bg-surface">
-          <img
+          <ItemImage
             src={item.imageUrl}
             alt=""
-            loading="lazy"
+            compact
             className="size-full object-contain p-2.5 transition-transform duration-300 ease-out motion-safe:group-hover:scale-[1.04]"
           />
         </div>

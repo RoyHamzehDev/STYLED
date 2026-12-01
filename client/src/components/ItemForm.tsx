@@ -3,11 +3,15 @@ import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate } from "react-router";
 import { CATEGORIES, COLORS, CreateItemSchema, SEASONS, STYLES, type CreateItemDto } from "@styled/shared";
-import { ApiError } from "../api/client";
+import { useTagItemMutation } from "../api/aiApi";
+import { getErrorMessage, getFieldErrors } from "../api/errors";
+import { useCreateItemMutation, useUpdateItemMutation } from "../api/itemsApi";
 import type { ClothingItem } from "../api/types";
-import { useCreateItem, useUpdateItem, useUploadImage } from "../hooks/useItems";
+import { useUploadImageMutation } from "../api/uploadsApi";
 import { BUTTON_SECONDARY } from "../utils/buttons";
 import { COLOR_SWATCHES } from "../utils/colors";
+import { applyFieldErrors, formBannerMessage } from "../utils/formErrors";
+import { AutoFillPanel } from "./AutoFillPanel";
 import { ChipSelect } from "./ChipSelect";
 import { FormAlert } from "./FormAlert";
 import { FormField } from "./FormField";
@@ -31,9 +35,17 @@ function toggle<T>(list: T[] | undefined, value: T): T[] {
 // Used for both create (no `item`) and edit (`item` given).
 export function ItemForm({ item }: { item?: ClothingItem }) {
   const navigate = useNavigate();
-  const uploadMutation = useUploadImage();
-  const createMutation = useCreateItem();
-  const updateMutation = useUpdateItem();
+  const [uploadImage, uploadResult] = useUploadImageMutation();
+  const [createItem] = useCreateItemMutation();
+  const [updateItem] = useUpdateItemMutation();
+  const [tagItem] = useTagItemMutation();
+  // Auto-fill state: which step runs, its error, and the AI's confidence once it filled the form
+  const [autoFill, setAutoFill] = useState<{ step: "upload" | "analyse" | null; error?: string; confidence: number | null }>({
+    step: null,
+    confidence: null,
+  });
+  // The error of the last failed request (upload or save), shown in the banner
+  const [requestError, setRequestError] = useState<unknown>(null);
 
   const [file, setFile] = useState<File | null>(null);
   const [imageError, setImageError] = useState<string>();
@@ -51,6 +63,7 @@ export function ItemForm({ item }: { item?: ClothingItem }) {
     control,
     handleSubmit,
     setError,
+    setValue,
     formState: { errors, isSubmitting },
     // Explicit type: defaultValues may leave category empty (create mode),
     // but the submitted values are always complete once validation passes.
@@ -65,50 +78,68 @@ export function ItemForm({ item }: { item?: ClothingItem }) {
     },
   });
 
+  /**
+   * The photo's URL: the saved one, or the picked file uploaded once (cached in `uploaded`,
+   * so auto-fill + save, or a retry after a failed save, never upload the same file twice).
+   */
+  const getImageUrl = async (): Promise<string | null> => {
+    if (!file) return item?.imageUrl ?? null;
+    if (uploaded?.file === file) return uploaded.url;
+    const url = await uploadImage(file).unwrap();
+    setUploaded({ file, url });
+    return url;
+  };
+
+  // "Auto-fill with AI": upload the photo if needed, ask the AI, pre-fill the fields.
+  // Values the AI isn't sure about (no category, empty lists) leave the field as it was.
+  const runAutoFill = async () => {
+    try {
+      setAutoFill({ step: file && uploaded?.file !== file ? "upload" : "analyse", confidence: null });
+      const imageUrl = await getImageUrl();
+      if (!imageUrl) return;
+      setAutoFill({ step: "analyse", confidence: null });
+      const suggestion = await tagItem(imageUrl).unwrap();
+
+      const options = { shouldValidate: true, shouldDirty: true };
+      if (suggestion.name) setValue("name", suggestion.name, options);
+      if (suggestion.category) setValue("category", suggestion.category, options);
+      if (suggestion.colors.length) setValue("colors", suggestion.colors, options);
+      if (suggestion.styles.length) setValue("styles", suggestion.styles, options);
+      if (suggestion.seasons.length) setValue("seasons", suggestion.seasons, options);
+      setAutoFill({ step: null, confidence: suggestion.confidence });
+    } catch (error) {
+      setAutoFill({ step: null, confidence: null, error: getErrorMessage(error) });
+    }
+  };
+
   const onSubmit = handleSubmit(async (values) => {
     if (!file && !item) {
       setImageError("Please add a photo of the item.");
       return;
     }
-    uploadMutation.reset();
-    createMutation.reset();
-    updateMutation.reset();
+    setRequestError(null);
 
     try {
-      // 1. Upload the new photo if one was picked (edit mode can keep the old one).
-      let imageUrl = item?.imageUrl ?? "";
-      if (file) {
-        if (uploaded?.file === file) {
-          imageUrl = uploaded.url;
-        } else {
-          imageUrl = await uploadMutation.mutateAsync(file);
-          setUploaded({ file, url: imageUrl });
-        }
-      }
+      // 1. Upload the new photo if one was picked (edit mode can keep the old one, or none).
+      const imageUrl = await getImageUrl();
 
-      // 2. Create or update the item with the image URL.
-      const dto = { ...values, imageUrl };
-      if (item) await updateMutation.mutateAsync({ id: item.id, dto });
-      else await createMutation.mutateAsync(dto);
+      // 2. Create or update the item. A photo-less item that still has no photo sends no imageUrl.
+      const dto = imageUrl ? { ...values, imageUrl } : values;
+      if (item) await updateItem({ id: item.id, dto }).unwrap();
+      else await createItem(dto).unwrap();
 
       navigate("/wardrobe");
     } catch (error) {
       // Server validation errors go under their fields; anything else shows in the banner.
-      if (error instanceof ApiError && error.status === 400) {
-        for (const { field, message } of error.body.errors ?? []) {
-          if (field === "imageUrl") setImageError(message);
-          const name = FORM_FIELDS.find((f) => f === field);
-          if (name) setError(name, { message });
-        }
-      }
+      setRequestError(error);
+      // 400 from the server: each message under its field (the photo has its own error slot)
+      applyFieldErrors(error, setError, FORM_FIELDS);
+      const imageError = getFieldErrors(error).find((e) => e.field === "imageUrl");
+      if (imageError) setImageError(imageError.message);
     }
   });
 
-  const requestError = uploadMutation.error ?? createMutation.error ?? updateMutation.error;
-  const bannerMessage =
-    requestError instanceof ApiError && requestError.status === 400 && requestError.body.errors?.length
-      ? undefined
-      : requestError?.message;
+  const bannerMessage = formBannerMessage(requestError, [...FORM_FIELDS, "imageUrl"]);
 
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-7">
@@ -116,13 +147,29 @@ export function ItemForm({ item }: { item?: ClothingItem }) {
 
       <ImagePicker
         previewUrl={filePreview ?? item?.imageUrl ?? null}
-        disabled={isSubmitting}
+        disabled={isSubmitting || autoFill.step !== null}
         onFileSelected={(picked) => {
           setFile(picked);
           setImageError(undefined);
+          setAutoFill({ step: null, confidence: null });
         }}
         onInvalidFile={setImageError}
         error={imageError}
+      />
+
+      {item && !item.imageUrl && !file && (
+        <p className="-mt-4 text-sm text-ink-muted sm:max-w-sm">
+          This item doesn't have a photo yet. Add one so it's easy to recognise, and let the AI check its details.
+        </p>
+      )}
+
+      <AutoFillPanel
+        canRun={Boolean(file ?? item?.imageUrl)}
+        isRunning={autoFill.step !== null}
+        step={autoFill.step}
+        errorMessage={autoFill.error}
+        filledConfidence={autoFill.confidence}
+        onRun={() => void runAutoFill()}
       />
 
       <FormField label="Name" placeholder="e.g. White linen shirt" registration={register("name")} error={errors.name?.message} />
@@ -191,7 +238,7 @@ export function ItemForm({ item }: { item?: ClothingItem }) {
           {/* isSubmitting stays true for the whole async onSubmit (upload + save). */}
           <SubmitButton
             isLoading={isSubmitting}
-            loadingLabel={uploadMutation.isPending ? "Uploading image..." : "Saving..."}
+            loadingLabel={uploadResult.isLoading ? "Uploading image..." : "Saving..."}
           >
             {item ? "Save changes" : "Add item"}
           </SubmitButton>

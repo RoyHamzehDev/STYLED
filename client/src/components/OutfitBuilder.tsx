@@ -1,7 +1,8 @@
 import { Link } from "react-router";
 import { Plus, RotateCcw, Shirt } from "lucide-react";
 import type { Outfit } from "../api/types";
-import { useItems } from "../hooks/useItems";
+import { getErrorMessage } from "../api/errors";
+import { useGetItemsQuery } from "../api/itemsApi";
 import { BUILDER_CATEGORIES, useOutfitSelection } from "../hooks/useOutfitSelection";
 import { BUTTON_PRIMARY } from "../utils/buttons";
 import { formatEnum } from "../utils/format";
@@ -15,25 +16,26 @@ import { SurpriseMe } from "./SurpriseMe";
 
 // The outfit builder, used to create a new outfit or (with `outfit`) edit an existing one.
 export function OutfitBuilder({ outfit }: { outfit?: Outfit }) {
-  const itemsQuery = useItems();
-  // In edit mode the outfit's items start selected.
-  const selection = useOutfitSelection(outfit?.items);
+  const itemsQuery = useGetItemsQuery({});
+  // New outfit: the saved cart. Edit: a copy of the outfit's items (see useOutfitSelection).
+  const selection = useOutfitSelection(outfit);
 
-  if (itemsQuery.isPending) return <LoadingState message="Loading your wardrobe..." />;
-  if (itemsQuery.isError) {
+  if (itemsQuery.isLoading) return <LoadingState message="Loading your wardrobe..." />;
+  if (itemsQuery.isError || !itemsQuery.data) {
     return (
       <ErrorState
         title="We couldn't load your wardrobe"
-        message={itemsQuery.error.message}
-        onRetry={() => itemsQuery.refetch()}
+        message={getErrorMessage(itemsQuery.error)}
+        onRetry={() => void itemsQuery.refetch()}
       />
     );
   }
 
+  const items = itemsQuery.data;
   // One row per category, in builder order, skipping categories with no items.
   const rows = BUILDER_CATEGORIES.map((category) => ({
     category,
-    items: itemsQuery.data.filter((item) => item.category === category),
+    items: items.filter((item) => item.category === category),
   })).filter((row) => row.items.length > 0);
 
   if (rows.length === 0) {
@@ -76,13 +78,13 @@ export function OutfitBuilder({ outfit }: { outfit?: Outfit }) {
           <div className="mb-4 flex min-h-10 items-center justify-between gap-2">
             <div className="flex items-baseline gap-2">
               <h2 className="text-xl font-semibold">Your outfit</h2>
-              {selection.selected.length > 0 && (
+              {selection.count > 0 && (
                 <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent-strong">
-                  {selection.selected.length} {selection.selected.length === 1 ? "item" : "items"}
+                  {selection.count} {selection.count === 1 ? "item" : "items"}
                 </span>
               )}
             </div>
-            {selection.selected.length > 0 && (
+            {selection.count > 0 && (
               <button
                 type="button"
                 onClick={selection.clear}
@@ -96,7 +98,7 @@ export function OutfitBuilder({ outfit }: { outfit?: Outfit }) {
           <OutfitPreview items={selection.selected} onRemove={selection.toggle} />
         </div>
         <div className="border-t border-border pt-6">
-          <SaveOutfitForm selectedIds={selection.selectedIds} outfit={outfit} />
+          <SaveOutfitForm selectedIds={selection.selectedIds} canSave={selection.canSave} outfit={outfit} />
         </div>
       </aside>
     </div>

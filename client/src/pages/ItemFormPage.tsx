@@ -4,7 +4,8 @@ import { ErrorState } from "../components/ErrorState";
 import { ItemForm } from "../components/ItemForm";
 import { LoadingState } from "../components/LoadingState";
 import { NotFoundMessage } from "../components/NotFoundMessage";
-import { useItem } from "../hooks/useItems";
+import { getErrorMessage, getErrorStatus } from "../api/errors";
+import { useGetItemQuery } from "../api/itemsApi";
 import { parseId } from "../utils/parseId";
 
 const notFound = <NotFoundMessage title="Item not found" linkTo="/wardrobe" linkLabel="Back to your wardrobe" />;
@@ -33,13 +34,15 @@ export function ItemFormPage() {
   );
 }
 
-// Separate component so useItem only runs once we know the id is a valid number.
+// Separate component so the query only runs once we know the id is a valid number.
 function EditItem({ id }: { id: number }) {
-  const itemQuery = useItem(id);
+  // GET /api/items/:id: 404 when the item doesn't exist or belongs to another user
+  const itemQuery = useGetItemQuery(id);
 
-  if (itemQuery.isPending) return <LoadingState message="Loading item..." />;
+  if (itemQuery.isLoading) return <LoadingState message="Loading item..." />;
   if (itemQuery.isError) {
-    return <ErrorState message={itemQuery.error.message} onRetry={() => itemQuery.refetch()} />;
+    if (getErrorStatus(itemQuery.error) === 404) return notFound;
+    return <ErrorState message={getErrorMessage(itemQuery.error)} onRetry={() => void itemQuery.refetch()} />;
   }
   if (!itemQuery.data) return notFound;
 

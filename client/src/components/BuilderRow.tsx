@@ -1,5 +1,6 @@
 import { Check } from "lucide-react";
 import type { ClothingItem } from "../api/types";
+import { ItemImage } from "./ItemImage";
 
 type BuilderRowProps = {
   label: string;
@@ -39,10 +40,10 @@ export function BuilderRow({ label, items, isSelected, hasSelection, onToggle }:
               } ${faded ? "opacity-50 hover:opacity-90" : ""}`}
             >
               <div className="aspect-square overflow-hidden bg-surface">
-                <img
+                <ItemImage
                   src={item.imageUrl}
                   alt=""
-                  loading="lazy"
+                  compact
                   className="size-full object-contain p-3 transition-transform duration-300 ease-out motion-safe:group-hover:scale-[1.04]"
                 />
               </div>

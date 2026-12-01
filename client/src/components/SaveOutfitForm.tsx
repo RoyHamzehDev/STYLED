@@ -5,24 +5,27 @@ import { useNavigate } from "react-router";
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { CreateOutfitSchema, type CreateOutfitDto } from "@styled/shared";
 import type { Outfit } from "../api/types";
-import { useCreateOutfit, useUpdateOutfit } from "../hooks/useOutfits";
+import { useCreateOutfitMutation, useUpdateOutfitMutation } from "../api/outfitsApi";
 import { BUTTON_PRIMARY } from "../utils/buttons";
+import { applyFieldErrors, formBannerMessage } from "../utils/formErrors";
 import { FormAlert } from "./FormAlert";
 import { FormField } from "./FormField";
 import { SubmitButton } from "./SubmitButton";
 
 const REDIRECT_DELAY_MS = 1200;
+const FORM_FIELDS = ["name", "occasion", "itemIds"] as const;
 
 type SaveOutfitFormProps = {
   selectedIds: number[];
+  canSave: boolean; // selectCanSave: 1 to 10 items picked
   outfit?: Outfit; // given = edit mode (PATCH), missing = create (POST)
 };
 
-export function SaveOutfitForm({ selectedIds, outfit }: SaveOutfitFormProps) {
+export function SaveOutfitForm({ selectedIds, canSave, outfit }: SaveOutfitFormProps) {
   const navigate = useNavigate();
-  const createMutation = useCreateOutfit();
-  const updateMutation = useUpdateOutfit();
-  const mutation = outfit ? updateMutation : createMutation;
+  const [createOutfit, createResult] = useCreateOutfitMutation();
+  const [updateOutfit, updateResult] = useUpdateOutfitMutation();
+  const mutation = outfit ? updateResult : createResult;
   // Where to go after saving: the edited outfit, or the list for a new one.
   const [redirectTo, setRedirectTo] = useState<string | null>(null);
 
@@ -31,6 +34,7 @@ export function SaveOutfitForm({ selectedIds, outfit }: SaveOutfitFormProps) {
     register,
     handleSubmit,
     setValue,
+    setError,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(CreateOutfitSchema),
@@ -48,14 +52,15 @@ export function SaveOutfitForm({ selectedIds, outfit }: SaveOutfitFormProps) {
     try {
       if (outfit) {
         // Empty occasion -> null clears it on the server.
-        await updateMutation.mutateAsync({ id: outfit.id, dto: { ...dto, occasion: dto.occasion || null } });
+        await updateOutfit({ id: outfit.id, dto: { ...dto, occasion: dto.occasion || null } }).unwrap();
         setRedirectTo(`/outfits/${outfit.id}`);
       } else {
-        await createMutation.mutateAsync({ ...dto, occasion: dto.occasion || undefined });
+        await createOutfit({ ...dto, occasion: dto.occasion || undefined }).unwrap();
         setRedirectTo("/outfits");
       }
-    } catch {
-      // The error is shown from mutation.error below.
+    } catch (error) {
+      // 400: messages under their fields; anything else in the banner (from mutation.error)
+      applyFieldErrors(error, setError, FORM_FIELDS);
     }
   };
 
@@ -65,6 +70,8 @@ export function SaveOutfitForm({ selectedIds, outfit }: SaveOutfitFormProps) {
     setValue("itemIds", selectedIds);
     return handleSubmit(save)(e);
   };
+
+  const bannerMessage = formBannerMessage(mutation.error, FORM_FIELDS);
 
   if (redirectTo) {
     return (
@@ -77,7 +84,7 @@ export function SaveOutfitForm({ selectedIds, outfit }: SaveOutfitFormProps) {
 
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-4">
-      {mutation.error && <FormAlert message={mutation.error.message} />}
+      {bannerMessage && <FormAlert message={bannerMessage} />}
       <FormField label="Outfit name" placeholder="e.g. Friday casual" registration={register("name")} error={errors.name?.message} />
       <FormField
         label="Occasion (optional)"
@@ -91,13 +98,13 @@ export function SaveOutfitForm({ selectedIds, outfit }: SaveOutfitFormProps) {
           {errors.itemIds.message}
         </p>
       )}
-      {selectedIds.length === 0 ? (
-        // Disabled until at least one item is picked.
+      {!canSave ? (
+        // Disabled until the selection is valid (at least one item).
         <button type="button" disabled className={`${BUTTON_PRIMARY} w-full`}>
           Select items to save
         </button>
       ) : (
-        <SubmitButton isLoading={mutation.isPending} loadingLabel="Saving...">
+        <SubmitButton isLoading={mutation.isLoading} loadingLabel="Saving...">
           {outfit ? "Save changes" : "Save outfit"}
         </SubmitButton>
       )}

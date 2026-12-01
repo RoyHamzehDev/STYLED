@@ -1,9 +1,6 @@
 import { useId, useState, type DragEvent } from "react";
 import { CircleAlert, ImagePlus, ImageUp } from "lucide-react";
-
-// Same limits as the server, checked in the browser so the user gets instant feedback.
-const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const MAX_SIZE_MB = 5;
+import { ACCEPTED_IMAGE_TYPES, MAX_IMAGE_MB, validateImageFile } from "../utils/imageFile";
 
 type ImagePickerProps = {
   previewUrl: string | null;
@@ -20,8 +17,8 @@ export function ImagePicker({ previewUrl, onFileSelected, onInvalidFile, error, 
 
   const handleFile = (file: File | undefined) => {
     if (!file) return;
-    if (!ACCEPTED_TYPES.includes(file.type)) return onInvalidFile("Please choose a JPEG, PNG or WebP image.");
-    if (file.size > MAX_SIZE_MB * 1024 * 1024) return onInvalidFile(`The image must be ${MAX_SIZE_MB}MB or smaller.`);
+    const invalid = validateImageFile(file);
+    if (invalid) return onInvalidFile(invalid);
     onFileSelected(file);
   };
 
@@ -54,7 +51,7 @@ export function ImagePicker({ previewUrl, onFileSelected, onInvalidFile, error, 
       >
         <input
           type="file"
-          accept={ACCEPTED_TYPES.join(",")}
+          accept={ACCEPTED_IMAGE_TYPES.join(",")}
           disabled={disabled}
           aria-invalid={!!error}
           aria-describedby={error ? errorId : undefined}
@@ -80,7 +77,7 @@ export function ImagePicker({ previewUrl, onFileSelected, onInvalidFile, error, 
             </span>
             <p className="mt-4 font-medium text-ink">{isDragging ? "Drop the photo here" : "Click to choose a photo"}</p>
             <p className="mt-0.5">or drag and drop it here</p>
-            <p className="mt-3 text-xs">JPEG, PNG or WebP, up to {MAX_SIZE_MB}MB</p>
+            <p className="mt-3 text-xs">JPEG, PNG or WebP, up to {MAX_IMAGE_MB}MB</p>
           </div>
         )}
       </label>

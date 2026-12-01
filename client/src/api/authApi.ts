@@ -1,0 +1,67 @@
+import type { LoginDto, RegisterDto, UpdateProfileDto } from "@styled/shared";
+import { loggedIn, userLoaded } from "../store/authSlice";
+import { z } from "zod";
+import { api } from "./baseApi";
+import { UserSchema } from "./schemas";
+import type { User } from "./types";
+
+// REST: /api/auth/*. The user lives in authSlice; these endpoints put it there.
+export const authApi = api.injectEndpoints({
+  endpoints: (build) => ({
+    // GET /api/auth/me, run on startup when a token exists (see ProtectedRoute)
+    getMe: build.query<User, void>({
+      query: () => "/api/auth/me",
+      transformResponse: (response: { user: User }) => response.user,
+      responseSchema: UserSchema,
+      // onQueryStarted runs when the request starts; `queryFulfilled` resolves with its result
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          dispatch(userLoaded(data));
+        } catch {
+          // the error is shown by ProtectedRoute (a 401 has already logged out)
+        }
+      },
+    }),
+
+    login: build.mutation<{ token: string; user: User }, LoginDto>({
+      query: (dto) => ({ url: "/api/auth/login", method: "POST", body: dto }),
+      responseSchema: z.object({ token: z.string(), user: UserSchema }),
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          // Fill the getMe cache with the user from the login response, so no extra GET /me runs,
+          // then store the token. GuestRoute redirects as soon as the token appears.
+          void dispatch(authApi.util.upsertQueryData("getMe", undefined, data.user));
+          dispatch(loggedIn(data));
+        } catch {
+          // shown by the login form
+        }
+      },
+    }),
+
+    register: build.mutation<User, RegisterDto>({
+      query: (dto) => ({ url: "/api/auth/register", method: "POST", body: dto }),
+      transformResponse: (response: { user: User }) => response.user,
+      responseSchema: UserSchema,
+    }),
+
+    updateMe: build.mutation<User, UpdateProfileDto>({
+      query: (dto) => ({ url: "/api/auth/me", method: "PATCH", body: dto }),
+      transformResponse: (response: { user: User }) => response.user,
+      responseSchema: UserSchema,
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          // The nav, the home greeting and the profile page read the user from authSlice
+          dispatch(userLoaded(data));
+          dispatch(authApi.util.upsertQueryData("getMe", undefined, data));
+        } catch {
+          // shown by the profile form
+        }
+      },
+    }),
+  }),
+});
+
+export const { useGetMeQuery, useLoginMutation, useRegisterMutation, useUpdateMeMutation } = authApi;

@@ -1,4 +1,16 @@
-import type { Category, COLORS, SEASONS, STYLES } from "@styled/shared";
+import type { z } from "zod";
+import type { COLORS, SEASONS, STYLES } from "@styled/shared";
+import type {
+  ClothingItemSchema,
+  DailyLookSchema,
+  InsightsSchema,
+  OutfitAnalysisSchema,
+  OutfitSchema,
+  OutfitWearSchema,
+  TagSuggestionSchema,
+  UserSchema,
+  WardrobeStatsSchema,
+} from "./schemas";
 
 // Union types built from the shared enum arrays, e.g. Color = "RED" | "BLUE" | ...
 // (@styled/shared only exports Category, so the others are derived here the same way.)
@@ -6,35 +18,14 @@ export type Style = (typeof STYLES)[number];
 export type Color = (typeof COLORS)[number];
 export type Season = (typeof SEASONS)[number];
 
-// Response shapes from the server. Request shapes come from @styled/shared schemas.
-export type User = {
-  id: number;
-  name: string;
-  email: string;
-  preferredStyles: Style[];
-  favoriteColors: Color[];
-  createdAt: string;
-};
-
-export type ClothingItem = {
-  id: number;
-  name: string;
-  category: Category;
-  styles: Style[];
-  colors: Color[];
-  seasons: Season[];
-  imageUrl: string;
-  createdAt: string; // dates arrive as ISO strings in JSON
-  userId: number;
-};
-
-export type Outfit = {
-  id: number;
-  name: string;
-  occasion: string | null;
-  isFavorite: boolean;
-  shareToken: string | null;
-  createdAt: string;
-  userId: number;
-  items: ClothingItem[]; // the server flattens the join table into full items
-};
+// Response shapes, inferred from the runtime schemas in schemas.ts (one source of truth).
+// Request shapes come from @styled/shared.
+export type User = z.infer<typeof UserSchema>;
+export type ClothingItem = z.infer<typeof ClothingItemSchema>;
+export type Outfit = z.infer<typeof OutfitSchema>;
+export type OutfitWear = z.infer<typeof OutfitWearSchema>;
+export type WardrobeStats = z.infer<typeof WardrobeStatsSchema>;
+export type Insights = z.infer<typeof InsightsSchema>;
+export type DailyLook = z.infer<typeof DailyLookSchema>;
+export type OutfitAnalysis = z.infer<typeof OutfitAnalysisSchema>;
+export type TagSuggestion = z.infer<typeof TagSuggestionSchema>;

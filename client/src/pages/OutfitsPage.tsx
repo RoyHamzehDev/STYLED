@@ -1,11 +1,12 @@
 import { Link, useSearchParams } from "react-router";
-import { BookHeart, Heart, LayoutGrid, Plus } from "lucide-react";
+import { BookHeart, Camera, Heart, LayoutGrid, Plus } from "lucide-react";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
-import { FormAlert } from "../components/FormAlert";
 import { ItemCardSkeleton } from "../components/ItemCardSkeleton";
 import { OutfitCard } from "../components/OutfitCard";
-import { useOutfits, useToggleFavorite } from "../hooks/useOutfits";
+import { SIGNED_URL_POLLING } from "../api/baseApi";
+import { getErrorMessage } from "../api/errors";
+import { useGetOutfitsQuery, useToggleFavoriteMutation } from "../api/outfitsApi";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY } from "../utils/buttons";
 
 const GRID = "grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-5 lg:grid-cols-4 lg:gap-6";
@@ -17,8 +18,10 @@ const TABS = [
 ] as const;
 
 export function OutfitsPage() {
-  const outfitsQuery = useOutfits();
-  const toggleFavorite = useToggleFavorite();
+  // Polling keeps the signed cover links fresh (see SIGNED_URL_POLLING)
+  const outfitsQuery = useGetOutfitsQuery(undefined, SIGNED_URL_POLLING);
+  // A failure undoes the optimistic heart and shows a toast (store/toastListeners.ts)
+  const [toggleFavorite] = useToggleFavoriteMutation();
 
   // ?tab=favorites keeps the choice on refresh. Anything else means "all".
   const [searchParams, setSearchParams] = useSearchParams();
@@ -34,12 +37,18 @@ export function OutfitsPage() {
     <div>
       <div className="mb-6 flex items-end justify-between gap-4 md:mb-8">
         <h1 className="text-3xl font-semibold md:text-4xl">Saved Outfits</h1>
-        <Link to="/outfits/new" className={`${BUTTON_PRIMARY} shrink-0`}>
-          {plusIcon}
-          <span>
-            Create <span className="hidden sm:inline">outfit</span>
-          </span>
-        </Link>
+        <div className="flex shrink-0 gap-2">
+          <Link to="/outfits/from-photo" className={BUTTON_SECONDARY} aria-label="Create an outfit from a photo">
+            <Camera className="size-4" strokeWidth={1.75} aria-hidden="true" />
+            <span className="hidden sm:inline">From photo</span>
+          </Link>
+          <Link to="/outfits/new" className={BUTTON_PRIMARY}>
+            {plusIcon}
+            <span>
+              Create <span className="hidden sm:inline">outfit</span>
+            </span>
+          </Link>
+        </div>
       </div>
 
       <div role="tablist" aria-label="Filter outfits" className="mb-6 inline-flex gap-1 rounded-full bg-surface-strong p-1">
@@ -71,9 +80,7 @@ export function OutfitsPage() {
         })}
       </div>
 
-      {toggleFavorite.isError && <FormAlert message="Couldn't update the favorite. Please try again." />}
-
-      {outfitsQuery.isPending ? (
+      {outfitsQuery.isLoading ? (
         <div className={GRID}>
           {Array.from({ length: 8 }, (_, i) => (
             <ItemCardSkeleton key={i} />
@@ -82,10 +89,10 @@ export function OutfitsPage() {
       ) : outfitsQuery.isError ? (
         <ErrorState
           title="We couldn't load your outfits"
-          message={outfitsQuery.error.message}
-          onRetry={() => outfitsQuery.refetch()}
+          message={getErrorMessage(outfitsQuery.error)}
+          onRetry={() => void outfitsQuery.refetch()}
         />
-      ) : outfitsQuery.data.length === 0 ? (
+      ) : !outfits || outfits.length === 0 ? (
         <EmptyState
           icon={BookHeart}
           title="No saved outfits yet"
@@ -115,7 +122,7 @@ export function OutfitsPage() {
             <OutfitCard
               key={outfit.id}
               outfit={outfit}
-              onToggleFavorite={(o) => toggleFavorite.mutate({ id: o.id, isFavorite: !o.isFavorite })}
+              onToggleFavorite={(o) => void toggleFavorite({ id: o.id, isFavorite: !o.isFavorite })}
             />
           ))}
         </div>

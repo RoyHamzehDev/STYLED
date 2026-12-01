@@ -1,10 +1,11 @@
 import { Navigate, Outlet, useLocation } from "react-router";
-import { useAuth } from "../hooks/useAuth";
+import { selectToken } from "../store/authSlice";
+import { useAppSelector } from "../store/hooks";
 import { getRedirectPath } from "../utils/redirect";
 
 // Opposite of ProtectedRoute: /login and /register are only for logged-out users.
 export function GuestRoute() {
-  const { token } = useAuth();
+  const token = useAppSelector(selectToken);
   const location = useLocation();
 
   // Right after a successful login the token appears and this redirect fires,

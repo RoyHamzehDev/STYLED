@@ -1,8 +1,9 @@
 import { Link } from "react-router";
-import { Pencil, Trash2 } from "lucide-react";
+import { Camera, Pencil, Trash2 } from "lucide-react";
 import type { ClothingItem } from "../api/types";
 import { formatEnum } from "../utils/format";
 import { ColorDots } from "./ColorDots";
+import { ItemImage } from "./ItemImage";
 
 type ItemCardProps = {
   item: ClothingItem;
@@ -18,12 +19,23 @@ export function ItemCard({ item, onDelete }: ItemCardProps) {
       {/* overflow-hidden keeps the zoomed photo inside its box, so the hover zoom never shifts the layout. */}
       <div className="relative aspect-square overflow-hidden bg-surface">
         {/* object-contain shows the whole garment without cropping, whatever the photo's shape. */}
-        <img
+        <ItemImage
           src={item.imageUrl}
           alt={item.name}
-          loading="lazy"
           className="size-full object-contain p-4 transition-transform duration-300 ease-out motion-safe:group-hover:scale-[1.03]"
         />
+
+        {/* Items created without a photo (e.g. from an AI suggestion): "Needs photo" is also the way to add one */}
+        {!item.imageUrl && (
+          <Link
+            to={`/wardrobe/${item.id}/edit`}
+            aria-label={`Add a photo of ${item.name}`}
+            className="absolute bottom-2 left-2 inline-flex min-h-9 items-center gap-1.5 rounded-full bg-background px-3 text-xs font-medium text-accent-strong shadow-sm ring-1 ring-border transition-colors duration-200 hover:bg-accent-soft"
+          >
+            <Camera className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+            Needs photo · Add
+          </Link>
+        )}
 
         {/* With a mouse (pointer-fine) the buttons appear on hover or keyboard focus; on touch screens they are always visible. */}
         <div className="absolute top-2 right-2 flex gap-1.5 transition-opacity duration-200 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100">

@@ -4,10 +4,11 @@ import { CalendarDays, CircleCheck, Mail, Palette, Sparkles, UserRound, type Luc
 import { zodResolver } from "@hookform/resolvers/zod";
 import { COLORS, STYLES, UpdateProfileSchema, type UpdateProfileDto } from "@styled/shared";
 import type { User } from "../api/types";
-import { useUpdateProfile } from "../hooks/useUpdateProfile";
+import { useUpdateMeMutation } from "../api/authApi";
 import { BUTTON_PRIMARY } from "../utils/buttons";
 import { COLOR_SWATCHES } from "../utils/colors";
 import { formatDate } from "../utils/format";
+import { applyFieldErrors, formBannerMessage } from "../utils/formErrors";
 import { ChipSelect } from "./ChipSelect";
 import { FormAlert } from "./FormAlert";
 import { FormField } from "./FormField";
@@ -17,6 +18,7 @@ import { SubmitButton } from "./SubmitButton";
 // always holds all three, so it validates with the same schema made fully required.
 const ProfileFormSchema = UpdateProfileSchema.required();
 type ProfileValues = Required<UpdateProfileDto>;
+const FORM_FIELDS = ["name", "preferredStyles", "favoriteColors"] as const;
 
 function toggle<T>(list: T[], value: T): T[] {
   return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
@@ -37,13 +39,14 @@ function getChanges(user: User, values: ProfileValues): UpdateProfileDto {
 }
 
 export function ProfileForm({ user }: { user: User }) {
-  const updateMutation = useUpdateProfile();
+  const [updateMe, updateResult] = useUpdateMeMutation();
 
   const {
     register,
     control,
     handleSubmit,
     reset,
+    setError,
     formState: { errors },
   } = useForm<ProfileValues>({
     resolver: zodResolver(ProfileFormSchema),
@@ -55,11 +58,13 @@ export function ProfileForm({ user }: { user: User }) {
   const hasChanges = Object.keys(getChanges(user, values)).length > 0;
 
   const onSubmit = handleSubmit((validated) => {
-    updateMutation.mutate(getChanges(user, validated), {
+    updateMe(getChanges(user, validated))
+      .unwrap()
       // Make the saved values the form's new starting point (e.g. the trimmed name).
-      onSuccess: (updated) =>
+      .then((updated) =>
         reset({ name: updated.name, preferredStyles: updated.preferredStyles, favoriteColors: updated.favoriteColors }),
-    });
+      )
+      .catch((error: unknown) => applyFieldErrors(error, setError, FORM_FIELDS)); // others: banner below
   });
 
   return (
@@ -120,11 +125,11 @@ export function ProfileForm({ user }: { user: User }) {
         />
       </section>
 
-      {updateMutation.error && <FormAlert message={updateMutation.error.message} />}
+      {formBannerMessage(updateResult.error, FORM_FIELDS) && <FormAlert message={formBannerMessage(updateResult.error, FORM_FIELDS)!} />}
 
       <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-end">
         {/* Shown after saving, until the user changes something again. */}
-        {updateMutation.isSuccess && !hasChanges && (
+        {updateResult.isSuccess && !hasChanges && (
           <p role="status" className="flex items-center justify-center gap-1.5 text-sm font-medium text-success">
             <CircleCheck className="size-4" strokeWidth={1.75} aria-hidden="true" />
             Profile updated
@@ -132,7 +137,7 @@ export function ProfileForm({ user }: { user: User }) {
         )}
         <div className="sm:w-48">
           {hasChanges ? (
-            <SubmitButton isLoading={updateMutation.isPending} loadingLabel="Saving...">
+            <SubmitButton isLoading={updateResult.isLoading} loadingLabel="Saving...">
               Save changes
             </SubmitButton>
           ) : (

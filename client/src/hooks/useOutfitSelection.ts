@@ -1,59 +1,58 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { Category } from "@styled/shared";
-import type { ClothingItem } from "../api/types";
+import type { ClothingItem, Outfit } from "../api/types";
+import { useAppDispatch, useAppSelector } from "../store/hooks";
+import {
+  editEnded,
+  editStarted,
+  itemToggled,
+  selectCanSave,
+  selectionCleared,
+  selectionReplaced,
+  selectSelectedCount,
+  selectSelectedIds,
+  selectSelectedItems,
+} from "../store/builderSlice";
 
-// Builder rows, top to bottom. Also the order of the preview. ("OTHER" isn't part of the builder.)
-export const BUILDER_CATEGORIES = ["OUTERWEAR", "TOP", "DRESS", "BOTTOM", "FOOTWEAR", "ACCESSORIES"] as const satisfies readonly Category[];
+export { BUILDER_CATEGORIES } from "../store/builderSlice";
 
-// Position of a category in the builder (OTHER, which isn't a row, sorts last).
-function categoryRank(category: Category): number {
-  const index = (BUILDER_CATEGORIES as readonly Category[]).indexOf(category);
-  return index === -1 ? BUILDER_CATEGORIES.length : index;
-}
+/**
+ * The outfit builder's selection, stored in Redux (builderSlice), which also holds the rules
+ * (one item per category, dress vs top/bottom, several accessories). The page just calls toggle().
+ * - New outfit: works on the cart (saved in localStorage, kept across visits and refreshes).
+ * - Editing: works on a temporary copy of the outfit's items; the cart is left alone.
+ *
+ * @param outfit - the outfit being edited, or undefined for a new outfit; read on mount only
+ * @returns the selection (sorted, ids, count, canSave) and the actions to change it
+ */
+export function useOutfitSelection(outfit?: Outfit) {
+  const dispatch = useAppDispatch();
+  const selected = useAppSelector(selectSelectedItems);
+  const selectedIds = useAppSelector(selectSelectedIds);
+  const count = useAppSelector(selectSelectedCount);
+  const canSave = useAppSelector(selectCanSave);
 
-// Which categories a newly selected item removes from the selection.
-function conflictsWith(category: Category): Category[] {
-  switch (category) {
-    case "ACCESSORIES":
-      return []; // any number of accessories
-    case "DRESS":
-      return ["DRESS", "TOP", "BOTTOM"]; // a dress replaces top + bottom
-    case "TOP":
-    case "BOTTOM":
-      return [category, "DRESS"];
-    default:
-      return [category]; // one item per row
-  }
-}
-
-// All the outfit builder's selection rules in one place, so the page just calls toggle().
-// `initial` preselects items (editing an existing outfit). It's only read on first render.
-export function useOutfitSelection(initial: ClothingItem[] = []) {
-  const [selected, setSelected] = useState<ClothingItem[]>(initial);
-
-  const isSelected = (id: number) => selected.some((item) => item.id === id);
-
-  const toggle = (item: ClothingItem) => {
-    setSelected((prev) => {
-      // Clicking a selected item deselects it.
-      if (prev.some((i) => i.id === item.id)) return prev.filter((i) => i.id !== item.id);
-      const removed = conflictsWith(item.category);
-      return [...prev.filter((i) => !removed.includes(i.category)), item];
-    });
-  };
-
-  const hasSelectionIn = (category: Category) => selected.some((item) => item.category === category);
-
-  // Selected items sorted in builder order, for the preview column.
-  const ordered = [...selected].sort((a, b) => categoryRank(a.category) - categoryRank(b.category));
+  // Editing: switch to the outfit's items before the browser paints (useLayoutEffect), and back
+  // to the cart when the builder closes (the cleanup). A new outfit needs nothing: the cart is there.
+  const outfitRef = useRef(outfit);
+  useLayoutEffect(() => {
+    const editing = outfitRef.current;
+    if (!editing) return;
+    dispatch(editStarted({ outfitId: editing.id, items: editing.items }));
+    return () => {
+      dispatch(editEnded());
+    };
+  }, [dispatch]);
 
   return {
-    selected: ordered,
-    selectedIds: selected.map((item) => item.id),
-    isSelected,
-    hasSelectionIn,
-    toggle,
-    replaceAll: setSelected, // used by Surprise Me
-    clear: () => setSelected([]),
+    selected, // sorted in builder order, for the preview column
+    selectedIds,
+    count,
+    canSave,
+    isSelected: (id: number) => selectedIds.includes(id),
+    hasSelectionIn: (category: Category) => selected.some((item) => item.category === category),
+    toggle: (item: ClothingItem) => dispatch(itemToggled(item)),
+    replaceAll: (items: ClothingItem[]) => dispatch(selectionReplaced(items)), // Surprise Me
+    clear: () => dispatch(selectionCleared()),
   };
 }
