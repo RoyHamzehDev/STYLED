@@ -7,16 +7,14 @@ It is a full-stack rebuild of **Styld**, an Android app I originally built for a
 **Live demo:** [https://styled-client.onrender.com](https://styled-web.onrender.com)
 
 > The demo runs on free hosting, so the server sleeps when idle. The first request may take up to a minute to wake it up.
-> The demo runs on free hosting, so the server sleeps when idle. The first request may take up to a minute to wake it up.
 
-**Demo account:** `TODO: email` / `TODO: password` (or register your own account)
 
 | | URL |
 |---|---|
 | Web app | https://styled-web.onrender.com |
-| API | https://styled-api.onrender.com |
-| Swagger (REST docs) | https://styled-api.onrender.com/api/docs |
-| GraphQL | https://styled-api.onrender.com/graphql (Apollo Sandbox locally at http://localhost:4000/graphql) |
+| API | https://styled-api-m49u.onrender.com |
+| Swagger (REST docs) | https://styled-api-m49u.onrender.com/api/docs |
+| GraphQL | https://styled-api-m49u.onrender.com/graphql (Apollo Sandbox locally at http://localhost:4000/graphql) |
 
 ---
 
